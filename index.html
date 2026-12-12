@@ -293,6 +293,34 @@
   }
   .avatar{width:42px;height:42px;border-radius:50%;background:var(--primary-tint);color:var(--primary-darker);
     display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px;flex:none;font-family:'Plus Jakarta Sans',system-ui,sans-serif;}
+  .avatar-att{cursor:pointer;transition:transform 0.12s ease, box-shadow 0.12s ease;}
+  .avatar-att:hover{box-shadow:0 0 0 2px var(--primary);}
+  .avatar-att:active{transform:scale(0.93);}
+  .att-time-pill{
+    display:inline-flex;align-items:center;gap:5px;height:40px;padding:0 13px;border-radius:999px;
+    background:var(--primary);color:#fff;border:none;font-weight:700;font-size:12.5px;cursor:pointer;
+    white-space:nowrap;flex:none;box-shadow:0 3px 10px rgba(218,90,71,0.28);
+  }
+  .att-time-pill:active{transform:scale(0.96);background:var(--primary-dark);}
+  .att-time-pill svg{width:14px;height:14px;flex:none;}
+  .att-cancel-btn{
+    width:30px;height:30px;border-radius:50%;background:var(--surface-alt);border:1px solid var(--border);
+    color:var(--ink-soft);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;padding:0;
+  }
+  .att-cancel-btn svg{width:13px;height:13px;}
+  .att-time-tag{font-size:11px;color:var(--ink-soft);font-weight:600;margin-top:4px;font-variant-numeric:tabular-nums;}
+  .dstat.clickable{cursor:pointer;transition:transform 0.1s ease;}
+  .dstat.clickable:active{transform:scale(0.98);}
+  .status-pick-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px;}
+  .status-pick-btn{
+    padding:12px 12px;border-radius:var(--radius-s);border:1.5px solid var(--border);
+    background:var(--surface);color:var(--ink);font-size:13.5px;font-weight:700;cursor:pointer;
+    display:flex;align-items:center;justify-content:space-between;gap:6px;text-align:left;
+  }
+  .status-pick-btn:hover{border-color:var(--line-strong);background:var(--surface-alt);}
+  .status-pick-btn.active{background:var(--primary);border-color:var(--primary);color:#fff;}
+  .status-pick-btn.recited-opt{border-color:var(--success-border);color:var(--success);background:var(--success-bg);}
+  .status-pick-btn.recited-opt.active{background:var(--success);border-color:var(--success);color:#fff;}
   .row-main{flex:1;min-width:0;}
   .row-title{font-weight:700;font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   .row-sub{font-size:12px;color:var(--ink-soft);margin-top:2px;}
@@ -530,6 +558,10 @@ const APP = {
   studentBatchFilter:'',
   studentActiveTab:'active',
   todayDate: todayStr(),
+  todayFilter:'all',
+  attTimePickId:null,
+  attTimePickDate:null,
+  attTimePickVal:null,
   reportsTab:'student',
   calendarDate: todayStr(),
   reportStudentId:'',
@@ -760,6 +792,44 @@ function fmtMonthDisplay(ym){
   const months=['January','February','March','April','May','June','July','August','September','October','November','December'];
   return months[Number(parts[1])-1]+' '+parts[0];
 }
+function currentTime24(){
+  const d = new Date();
+  return String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0');
+}
+function fmtTimeDisplay(t){
+  if(!t) return '';
+  const s = String(t).trim();
+  if(!s) return '';
+  const m = /^(\d{1,2}):(\d{2})(?::\d{2})?$/.exec(s);
+  if(!m) return s;
+  let hh = parseInt(m[1], 10);
+  const mm = m[2];
+  const ampm = hh >= 12 ? 'PM' : 'AM';
+  hh = hh % 12;
+  if(hh === 0) hh = 12;
+  return hh + ':' + mm + ' ' + ampm;
+}
+function dailySessionsFor(studentId, date){
+  return APP.sessions.filter(function(x){ return x.studentId===studentId && x.date===date; })
+    .sort(function(a,b){ return (Number(a.sessionNo)||0)-(Number(b.sessionNo)||0); });
+}
+function formatSingleSessionRef(ss){
+  if(!ss) return '';
+  if(ss.juz){
+    let s = 'Juz ' + ss.juz;
+    if(ss.fromPage && ss.toPage){
+      s += ' - Pg ' + ss.fromPage + (String(ss.fromPage) !== String(ss.toPage) ? ('–' + ss.toPage) : '');
+    } else if(ss.toPage){
+      s += ' - Pg ' + ss.toPage;
+    }
+    return s;
+  }
+  return ss.title || ss.type || '';
+}
+function formatSessionsSummary(list){
+  if(!list || !list.length) return '';
+  return list.map(formatSingleSessionRef).filter(Boolean).join(', ');
+}
 function pageCount(from,to){
   const f=Number(from), t=Number(to);
   if(!isFinite(f) || !isFinite(t) || t<f || from==='' || to==='') return 0;
@@ -816,44 +886,55 @@ function douraCurrentDisplay(studentId){
   return { whole:Number(s.douraJuzWhole)||1, pages:Number(s.douraJuzPages)||0, completed:Number(s.completedDouras)||0 };
 }
 function lastRecordedSessionDisplay(studentId){
+  const stu = byId(APP.students, studentId);
+  const isDoura = stu && stu.studyType === 'Doura';
   const recs = APP.dailyRecords.filter(function(r){
     return r.studentId === studentId && (r.juz || (r.session && String(r.session).trim()));
+  }).slice().sort(function(a, b){
+    if(a.date !== b.date) return a.date < b.date ? 1 : -1;
+    return (b.createdAt || 0) - (a.createdAt || 0);
   });
-  if(recs.length){
-    recs.sort(function(a, b){
-      if(a.date !== b.date) return a.date < b.date ? 1 : -1;
-      return (b.createdAt || 0) - (a.createdAt || 0);
-    });
-    const top = recs[0];
+  const topRec = recs[0] || null;
+
+  const allSess = APP.sessions.filter(function(x){ return x.studentId === studentId && (x.juz || x.toPage || x.title); });
+  const nlSess = allSess.filter(function(x){ return x.type === 'New Learn'; });
+  const sessPool = (!isDoura && nlSess.length) ? nlSess : allSess;
+  const sortedSess = sessPool.slice().sort(function(a, b){
+    if(a.date !== b.date) return a.date < b.date ? 1 : -1;
+    return (Number(b.sessionNo)||0) - (Number(a.sessionNo)||0) || (Number(b.createdAt)||0) - (Number(a.createdAt)||0);
+  });
+  const topSess = sortedSess[0] || null;
+
+  const formatRec = function(top){
     if(top.juz){
       let s = 'Juz ' + top.juz;
       if(top.fromPage && top.toPage){
-        s += ' - Pg ' + top.fromPage + (top.fromPage !== top.toPage ? ('–' + top.toPage) : '');
+        s += ' - Pg ' + top.fromPage + (String(top.fromPage) !== String(top.toPage) ? ('–' + top.toPage) : '');
       } else if(top.toPage){
         s += ' - Pg ' + top.toPage;
       }
       return s;
     }
     return String(top.session).trim();
-  }
-  const sess = APP.sessions.filter(function(x){ return x.studentId === studentId; });
-  if(sess.length){
-    sess.sort(function(a, b){
-      if(a.date !== b.date) return a.date < b.date ? 1 : -1;
-      return (b.sessionNo || 0) - (a.sessionNo || 0);
-    });
-    const top = sess[0];
+  };
+  const formatSess = function(top){
     if(top.juz){
       let s = 'Juz ' + top.juz;
       if(top.fromPage && top.toPage){
-        s += ' - Pg ' + top.fromPage + (top.fromPage !== top.toPage ? ('–' + top.toPage) : '');
+        s += ' - Pg ' + top.fromPage + (String(top.fromPage) !== String(top.toPage) ? ('–' + top.toPage) : '');
       } else if(top.toPage){
         s += ' - Pg ' + top.toPage;
       }
       return s;
     }
     return top.sessionNo ? ('Session ' + top.sessionNo) : (top.title || top.type || 'Session');
+  };
+
+  if(!isDoura && topSess && (!topRec || topSess.date >= topRec.date)){
+    return formatSess(topSess);
   }
+  if(topRec) return formatRec(topRec);
+  if(topSess) return formatSess(topSess);
   return '—';
 }
 function uniqueBatches(){
@@ -1581,18 +1662,18 @@ async function removeStudent(id){
   await dbc('students').doc(id).delete();
 }
 
-async function saveDailyRecord(studentId, date, performance, status, remarks, session, juz, fromPage, toPage){
+async function saveDailyRecord(studentId, date, performance, status, remarks, session, juz, fromPage, toPage, reportedTime){
   const id = studentId+'_'+date;
   const prevRec = byId(APP.dailyRecords, id);
   // createdAt = when the record was FIRST added; editing never changes it (Today's Record ordering relies on it)
   const createdAt = prevRec ? (prevRec.createdAt || prevRec.updatedAt || Date.now()) : Date.now();
-  const sessionVal = (session !== undefined && session !== null) ? String(session).trim() : (prevRec && prevRec.session ? prevRec.session : '');
-  const juzVal = (juz !== undefined && juz !== null && juz !== '') ? Number(juz) : (prevRec && prevRec.juz ? prevRec.juz : '');
-  const fromVal = (fromPage !== undefined && fromPage !== null && fromPage !== '') ? Number(fromPage) : (prevRec && prevRec.fromPage ? prevRec.fromPage : '');
-  const toVal = (toPage !== undefined && toPage !== null && toPage !== '') ? Number(toPage) : (prevRec && prevRec.toPage ? prevRec.toPage : '');
+  const sessionVal = (session === null) ? '' : ((session !== undefined) ? String(session).trim() : (prevRec && prevRec.session ? prevRec.session : ''));
+  const juzVal = (juz === null) ? '' : ((juz !== undefined && juz !== '') ? Number(juz) : (prevRec && prevRec.juz ? prevRec.juz : ''));
+  const fromVal = (fromPage === null) ? '' : ((fromPage !== undefined && fromPage !== '') ? Number(fromPage) : (prevRec && prevRec.fromPage ? prevRec.fromPage : ''));
+  const toVal = (toPage === null) ? '' : ((toPage !== undefined && toPage !== '') ? Number(toPage) : (prevRec && prevRec.toPage ? prevRec.toPage : ''));
+  const repTimeVal = (reportedTime !== undefined) ? (reportedTime ? String(reportedTime).trim() : '') : (prevRec && prevRec.reportedTime ? prevRec.reportedTime : '');
 
-  const optimisticRec = {
-    id: id,
+  const payload = {
     studentId: studentId, date: date,
     performance: Number(performance)||0,
     status: status, remarks: remarks||'',
@@ -1600,26 +1681,18 @@ async function saveDailyRecord(studentId, date, performance, status, remarks, se
     juz: juzVal,
     fromPage: fromVal,
     toPage: toVal,
+    reportedTime: repTimeVal,
     createdAt: createdAt,
     updatedAt: Date.now()
   };
+  const optimisticRec = Object.assign({ id: id }, payload);
   const exIdx = APP.dailyRecords.findIndex(function(r){ return r.id === id; });
   if(exIdx !== -1) APP.dailyRecords[exIdx] = optimisticRec;
   else APP.dailyRecords.push(optimisticRec);
   render();
 
   try {
-    await dbc('dailyRecords').doc(id).set({
-      studentId: studentId, date: date,
-      performance: Number(performance)||0,
-      status: status, remarks: remarks||'',
-      session: sessionVal,
-      juz: juzVal,
-      fromPage: fromVal,
-      toPage: toVal,
-      createdAt: createdAt,
-      updatedAt: Date.now()
-    });
+    await dbc('dailyRecords').doc(id).set(payload);
     const autoId = studentId+'_'+date+'_auto';
     const autoRef = dbc('tallies').doc(autoId);
     if(AUTO_TALLY_RULES[status]){
@@ -1782,47 +1855,69 @@ function sessionCompletion(d){
   return { page20Clear: Number(d.toPage)===PAGES_PER_JUZ && d.result==='Clear', juz:d.juz };
 }
 
-async function addSession(studentId, date, data){
+async function addSession(studentId, date, data, presetId){
   const existing = APP.sessions.filter(s=>s.studentId===studentId && s.date===date);
-  const sessionNo = existing.length + 1;
+  const maxNo = existing.reduce(function(m, x){ return Math.max(m, Number(x.sessionNo)||0); }, 0);
+  const sessionNo = maxNo + 1;
   validateSessionData(data);
   const stu = byId(APP.students, studentId);
   const hifz = !!stu && stu.studyType!=='Doura';
-  if(hifz) await ensureProgressBase(studentId);          // must exist before the session is saved
   const createdAt = Date.now();
   const doc = Object.assign({ studentId: studentId, date: date, sessionNo: sessionNo }, data, { createdAt: createdAt });
-  const ref = await dbc('sessions').add(doc);
-  if(hifz) await recomputeHifzProgress(studentId, { id:ref.id, data:doc });
-  else await adjustJuzProgress(studentId, pageCount(data.fromPage, data.toPage), data.type, sessionCompletion(data));
-  return ref.id;
+  const ref = dbc('sessions').doc(presetId || undefined);
+  const newId = ref.id;
+  if(!byId(APP.sessions, newId)){
+    APP.sessions.push(Object.assign({ id: newId }, doc));
+  }
+  try {
+    if(hifz) await ensureProgressBase(studentId);
+    await ref.set(doc);
+    if(hifz) await recomputeHifzProgress(studentId, { id:newId, data:doc });
+    else await adjustJuzProgress(studentId, pageCount(data.fromPage, data.toPage), data.type, sessionCompletion(data));
+  } catch(err) {
+    console.error('Remote addSession error:', err);
+  }
+  return newId;
 }
 async function updateSessionDoc(id, data, oldData){
   validateSessionData(Object.assign({}, oldData||{}, data));
-  await dbc('sessions').doc(id).update(data);
-  if(oldData){
-    const studentId = oldData.studentId;
-    const stu = byId(APP.students, studentId);
-    if(stu && stu.studyType!=='Doura'){
-      await ensureProgressBase(studentId);
-      await recomputeHifzProgress(studentId, { id:id, data:Object.assign({}, byId(APP.sessions,id)||{}, oldData, data) });
-      return;
+  const local = byId(APP.sessions, id);
+  if(local) Object.assign(local, data);
+  try {
+    await dbc('sessions').doc(id).update(data);
+    if(oldData){
+      const studentId = oldData.studentId;
+      const stu = byId(APP.students, studentId);
+      if(stu && stu.studyType!=='Doura'){
+        await ensureProgressBase(studentId);
+        await recomputeHifzProgress(studentId, { id:id, data:Object.assign({}, local||{}, oldData, data) });
+        return;
+      }
+      const oldPages = pageCount(oldData.fromPage, oldData.toPage);
+      const newPages = pageCount(data.fromPage!==undefined?data.fromPage:oldData.fromPage, data.toPage!==undefined?data.toPage:oldData.toPage);
+      const type = data.type || oldData.type;
+      const merged = Object.assign({}, oldData, data);
+      const wasClear = Number(oldData.toPage)===PAGES_PER_JUZ && oldData.result==='Clear';
+      const comp = sessionCompletion(merged);
+      await adjustJuzProgress(studentId, newPages-oldPages, type, wasClear && comp.page20Clear ? {page20Clear:false} : comp);
     }
-    const oldPages = pageCount(oldData.fromPage, oldData.toPage);
-    const newPages = pageCount(data.fromPage!==undefined?data.fromPage:oldData.fromPage, data.toPage!==undefined?data.toPage:oldData.toPage);
-    const type = data.type || oldData.type;
-    const merged = Object.assign({}, oldData, data);
-    const wasClear = Number(oldData.toPage)===PAGES_PER_JUZ && oldData.result==='Clear';
-    const comp = sessionCompletion(merged);
-    await adjustJuzProgress(studentId, newPages-oldPages, type, wasClear && comp.page20Clear ? {page20Clear:false} : comp);
+  } catch(err) {
+    console.error('Remote updateSessionDoc error:', err);
   }
 }
 async function deleteSessionDoc(id, sessData){
   const stu = sessData ? byId(APP.students, sessData.studentId) : null;
-  if(stu && stu.studyType!=='Doura') await ensureProgressBase(sessData.studentId);
-  await dbc('sessions').doc(id).delete();
-  if(sessData){
-    if(stu && stu.studyType!=='Doura') await recomputeHifzProgress(sessData.studentId, { id:id, data:null });
-    else await adjustJuzProgress(sessData.studentId, -pageCount(sessData.fromPage, sessData.toPage), sessData.type);
+  const idx = APP.sessions.findIndex(function(x){ return x.id === id; });
+  if(idx !== -1) APP.sessions.splice(idx, 1);
+  try {
+    if(stu && stu.studyType!=='Doura') await ensureProgressBase(sessData.studentId);
+    await dbc('sessions').doc(id).delete();
+    if(sessData){
+      if(stu && stu.studyType!=='Doura') await recomputeHifzProgress(sessData.studentId, { id:id, data:null });
+      else await adjustJuzProgress(sessData.studentId, -pageCount(sessData.fromPage, sessData.toPage), sessData.type);
+    }
+  } catch(err) {
+    console.error('Remote deleteSessionDoc error:', err);
   }
 }
 
@@ -1934,6 +2029,7 @@ function iconSvg(name){
     trash:'<path d="M4 7h16M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2m-9 0 .8 12a1.2 1.2 0 0 0 1.2 1.1h6a1.2 1.2 0 0 0 1.2-1.1L19 7" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linecap="round" stroke-linejoin="round"/>',
     edit:'<path d="m15.5 4.5 4 4L8 20l-4.4.9.9-4.4Z" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round"/>',
     calendar:'<rect x="4" y="5" width="16" height="15" rx="2.5" stroke="currentColor" stroke-width="1.8" fill="none"/><path d="M4 9.5h16" stroke="currentColor" stroke-width="1.8"/>',
+    clock:'<circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.8" fill="none"/><path d="M12 7.5V12l3 2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
     chevron:'<path d="m9 6 6 6-6 6" stroke="currentColor" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round"/>',
     print:'<path d="M7 8.5V4h10v4.5" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round"/><rect x="4.5" y="8.5" width="15" height="7.5" rx="1.5" stroke="currentColor" stroke-width="1.7" fill="none"/><rect x="7" y="13" width="10" height="6.5" rx="1" stroke="currentColor" stroke-width="1.7" fill="none"/>',
     download:'<path d="M12 4v11.5M7.5 11l4.5 4.5L16.5 11" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M4.5 19.5h15" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
@@ -2135,6 +2231,12 @@ function renderMain(){
 }
 
 /* ============================= DASHBOARD ============================= */
+function openTodayFilter(filter){
+  APP.todayFilter = filter || 'all';
+  APP.calendarTodayDate = APP.todayDate;
+  APP.attTimePickId = null;
+  goView('today');
+}
 function renderDashboard(){
   const today = APP.todayDate;
   const _vsIds = VS().map(function(x){return x.id;});
@@ -2148,20 +2250,21 @@ function renderDashboard(){
   const reported = countStatus(['Reported']);
   const notReported = countStatus(['Not Reported']);
   const pending = Math.max(0, activeStudents - recs.length);
+  const canRec = can('records');
   return ''+
   dashGreeting()+
   '<div class="greet-date">'+esc(fmtDateDisplay(today))+'</div>'+
   '<div class="dash-stats">'+
-    '<div class="dstat primary"><div class="stat-num num">'+activeStudents+'</div><div class="stat-label">Active Students</div></div>'+
-    '<div class="dstat"><div class="stat-num num">'+pending+'</div><div class="stat-label">Pending Today</div></div>'+
-    '<div class="dstat"><div class="stat-num num">'+present+'</div><div class="stat-label">Recited</div></div>'+
+    '<div class="dstat primary'+(canRec?' clickable':'')+'"'+(canRec?' onclick="openTodayFilter(\'all\')"':'')+'><div class="stat-num num">'+activeStudents+'</div><div class="stat-label">Active Students</div></div>'+
+    '<div class="dstat'+(canRec?' clickable':'')+'"'+(canRec?' onclick="openTodayFilter(\'pending\')"':'')+'><div class="stat-num num">'+pending+'</div><div class="stat-label">Pending Today</div></div>'+
+    '<div class="dstat'+(canRec?' clickable':'')+'"'+(canRec?' onclick="openTodayFilter(\'recited\')"':'')+'><div class="stat-num num">'+present+'</div><div class="stat-label">Recited</div></div>'+
     '<div class="dstat"><div class="stat-num num">'+notRecited+'</div><div class="stat-label">Not Recited</div></div>'+
     '<div class="dstat"><div class="stat-num num">'+home+'</div><div class="stat-label">Home</div></div>'+
     '<div class="dstat"><div class="stat-num num">'+sick+'</div><div class="stat-label">Sick</div></div>'+
     '<div class="dstat"><div class="stat-num num">'+notReported+'</div><div class="stat-label">Not Reported</div></div>'+
-    '<div class="dstat"><div class="stat-num num">'+reported+'</div><div class="stat-label">Reported</div></div>'+
+    '<div class="dstat'+(canRec?' clickable':'')+'"'+(canRec?' onclick="openTodayFilter(\'reported\')"':'')+'><div class="stat-num num">'+reported+'</div><div class="stat-label">Reported</div></div>'+
   '</div>'+
-  (can('records') ? '<div class="quick-actions">'+
+  (canRec ? '<div class="quick-actions">'+
     '<button class="qa-btn wide" onclick="openPickStudentModal(\'daily\')"><div class="qa-ic">'+iconSvg('today')+'</div><span>Today\'s Record</span></button>'+
     '<button class="qa-btn" onclick="openPickStudentModal(\'achievement\')"><div class="qa-ic">'+iconSvg('star')+'</div><span>Stars</span></button>'+
     '<button class="qa-btn" onclick="openPickStudentModal(\'tally\')"><div class="qa-ic">'+iconSvg('tally')+'</div><span>Tallies</span></button>'+
@@ -2274,6 +2377,88 @@ function renderStudentsView(){
 }
 
 /* ============================= TODAY ============================= */
+function tapAvatarAttendance(ev, studentId, date){
+  if(ev && ev.stopPropagation) ev.stopPropagation();
+  const rec = byId(APP.dailyRecords, studentId+'_'+date);
+  if(rec){
+    APP.attTimePickId = null;
+    APP.attTimePickDate = null;
+    APP.attTimePickVal = null;
+    openDailyEntryModal(studentId, date);
+    return;
+  }
+  if(APP.attTimePickId === studentId && APP.attTimePickDate === date){
+    APP.attTimePickId = null;
+    APP.attTimePickDate = null;
+    APP.attTimePickVal = null;
+  } else {
+    APP.attTimePickId = studentId;
+    APP.attTimePickDate = date;
+    APP.attTimePickVal = currentTime24();
+  }
+  render();
+}
+function cancelAvatarAttendance(){
+  APP.attTimePickId = null;
+  APP.attTimePickDate = null;
+  APP.attTimePickVal = null;
+  render();
+}
+function confirmAvatarAttendance(studentId, date){
+  const t = APP.attTimePickVal || currentTime24();
+  APP.attTimePickId = null;
+  APP.attTimePickDate = null;
+  APP.attTimePickVal = null;
+  const s = byId(APP.students, studentId);
+  saveDailyRecord(studentId, date, 0, 'Reported', '', undefined, undefined, undefined, undefined, t).catch(function(err){
+    console.error('Attendance save error:', err);
+  });
+  toast((s ? s.name : 'Student') + ' marked Reported at ' + fmtTimeDisplay(t));
+}
+function openTodayStudentRow(studentId, date){
+  APP.attTimePickId = null;
+  APP.attTimePickDate = null;
+  APP.attTimePickVal = null;
+  openDailyEntryModal(studentId, date);
+}
+function renderTodayRow(s, date){
+  const rec = byId(APP.dailyRecords, s.id+'_'+date);
+  const done = !!rec;
+  const pickingTime = (!done && APP.attTimePickId === s.id && APP.attTimePickDate === date);
+  const norm = done ? normStatus(rec.status) : '';
+  const sessList = (done && norm==='Recited') ? dailySessionsFor(s.id, date) : [];
+  const sessText = sessList.length ? formatSessionsSummary(sessList) : (rec && rec.session ? rec.session : '');
+  const timeText = (rec && rec.reportedTime) ? fmtTimeDisplay(rec.reportedTime) : '';
+
+  let subParts = [esc(s.batch||'—')];
+  if(pickingTime){
+    subParts = ['<span style="color:var(--primary-text);font-weight:600;">Tap time to mark Reported</span>'];
+  } else if(done){
+    subParts.push(esc(norm));
+    if(timeText) subParts.push(esc(timeText));
+    if(sessText) subParts.push(esc(sessText));
+    if(norm==='Recited' || Number(rec.performance)>0) subParts.push(esc(rec.performance)+'/10');
+  }
+
+  const leftEl = pickingTime
+    ? '<button type="button" class="att-time-pill" onclick="event.stopPropagation();confirmAvatarAttendance(\''+s.id+'\',\''+date+'\')">'+iconSvg('clock')+'<span>'+esc(fmtTimeDisplay(APP.attTimePickVal))+'</span></button>'
+    : '<div class="avatar avatar-att" onclick="tapAvatarAttendance(event,\''+s.id+'\',\''+date+'\')" title="'+(done?'View status':'Tap to mark Reported time')+'">'+esc(initials(s.name))+'</div>';
+
+  const rightEl = pickingTime
+    ? '<button type="button" class="att-cancel-btn" title="Cancel" onclick="event.stopPropagation();cancelAvatarAttendance()">'+iconSvg('close')+'</button>'
+    : (done
+        ? statusBadge(rec.status) + (timeText ? '<div class="att-time-tag">'+esc(timeText)+'</div>' : '')
+        : '<span class="badge pending">Pending</span>');
+
+  return '<div class="row-card" onclick="openTodayStudentRow(\''+s.id+'\',\''+date+'\')">'+
+    leftEl+
+    '<div class="row-main">'+
+      '<div class="row-title">'+esc(s.name)+'</div>'+
+      '<div class="row-sub">'+subParts.join(' · ')+'</div>'+
+    '</div>'+
+    '<div class="row-end">'+rightEl+'</div>'+
+  '</div>';
+}
 function renderTodayView(){
   const date = APP.calendarTodayDate || APP.todayDate;
   const activeList = VS().filter(s=>s.active!==false);
@@ -2282,42 +2467,71 @@ function renderTodayView(){
     if(!q) return true;
     return (s.name||'').toLowerCase().indexOf(q)!==-1 || (s.batch||'').toLowerCase().indexOf(q)!==-1;
   });
-  // Recorded students first, in the order their record was FIRST added (stored createdAt); pending students keep the name order.
   const recOf = function(s){ return byId(APP.dailyRecords, s.id+'_'+date); };
-  const recorded = matched.filter(function(s){ return !!recOf(s); }).sort(function(a,b){
+  const byTimeOrder = function(a,b){
     const ra = recOf(a), rb = recOf(b);
     const ta = ra.createdAt || ra.updatedAt || 0, tb = rb.createdAt || rb.updatedAt || 0;
     if(ta!==tb) return ta-tb;
     return String(ra.id||'').localeCompare(String(rb.id||''));
-  });
-  const pendingList = matched.filter(function(s){ return !recOf(s); }).sort(function(a,b){ return (a.name||'').localeCompare(b.name||''); });
-  const list = recorded.concat(pendingList);
+  };
 
-  const rows = list.map(function(s){
-    const rec = byId(APP.dailyRecords, s.id+'_'+date);
-    const done = !!rec;
-    return '<div class="row-card" onclick="openDailyEntryModal(\''+s.id+'\',\''+date+'\')">'+
-      '<div class="avatar">'+esc(initials(s.name))+'</div>'+
-      '<div class="row-main">'+
-        '<div class="row-title">'+esc(s.name)+'</div>'+
-        '<div class="row-sub">'+esc(s.batch||'—')+(done? ' · '+esc(normStatus(rec.status)) + (rec.session ? (' · '+esc(rec.session)) : '') + ' · '+esc(rec.performance)+'/10' : '')+'</div>'+
-      '</div>'+
-      '<div class="row-end">'+
-        (done? statusBadge(rec.status) : '<span class="badge pending">Pending</span>')+
-      '</div>'+
-    '</div>';
-  }).join('');
+  const reportedList = matched.filter(function(s){ const r=recOf(s); return r && normStatus(r.status)==='Reported'; }).sort(byTimeOrder);
+  const recitedList = matched.filter(function(s){ const r=recOf(s); return r && normStatus(r.status)==='Recited'; }).sort(byTimeOrder);
+  const otherRecordedList = matched.filter(function(s){ const r=recOf(s); return r && normStatus(r.status)!=='Reported'; }).sort(byTimeOrder);
+  const pendingList = matched.filter(function(s){ return !recOf(s); }).sort(function(a,b){ return (a.name||'').localeCompare(b.name||''); });
+
+  const f = APP.todayFilter || 'all';
+  let bodyHtml = '';
+  if(f === 'reported'){
+    bodyHtml = reportedList.length
+      ? '<div class="list">'+reportedList.map(function(s){ return renderTodayRow(s, date); }).join('')+'</div>'
+      : '<div class="empty">'+iconSvg('today')+'<p>No students marked Reported yet.</p></div>';
+  } else if(f === 'pending'){
+    bodyHtml = pendingList.length
+      ? '<div class="list">'+pendingList.map(function(s){ return renderTodayRow(s, date); }).join('')+'</div>'
+      : '<div class="empty">'+iconSvg('today')+'<p>No pending students.</p></div>';
+  } else if(f === 'recited'){
+    bodyHtml = recitedList.length
+      ? '<div class="list">'+recitedList.map(function(s){ return renderTodayRow(s, date); }).join('')+'</div>'
+      : '<div class="empty">'+iconSvg('today')+'<p>No students have recited yet.</p></div>';
+  } else {
+    if(!matched.length){
+      bodyHtml = '<div class="empty">'+iconSvg('today')+'<p>No active students match.</p></div>';
+    } else {
+      let sections = '';
+      if(reportedList.length){
+        sections += '<div class="section-title small" style="margin-top:4px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;"><span>Reported</span><span class="badge st-reported" style="font-size:11px;">'+reportedList.length+'</span></div>'+
+          '<div class="list" style="margin-bottom:16px;">'+reportedList.map(function(s){ return renderTodayRow(s, date); }).join('')+'</div>';
+      }
+      if(otherRecordedList.length){
+        sections += '<div class="section-title small" style="margin-top:4px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;"><span>Recorded</span><span class="badge success" style="font-size:11px;">'+otherRecordedList.length+'</span></div>'+
+          '<div class="list" style="margin-bottom:16px;">'+otherRecordedList.map(function(s){ return renderTodayRow(s, date); }).join('')+'</div>';
+      }
+      if(pendingList.length){
+        sections += '<div class="section-title small" style="margin-top:4px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;"><span>Pending</span><span class="badge pending" style="font-size:11px;">'+pendingList.length+'</span></div>'+
+          '<div class="list">'+pendingList.map(function(s){ return renderTodayRow(s, date); }).join('')+'</div>';
+      }
+      bodyHtml = sections;
+    }
+  }
 
   return ''+
   '<div class="section-title">Today\'s Records</div>'+
-  '<div class="field" style="margin-bottom:14px;">'+
+  '<div class="field" style="margin-bottom:12px;">'+
     '<label>Date</label>'+
-    '<input type="date" value="'+esc(date)+'" onchange="APP.calendarTodayDate=this.value;render();">'+
+    '<input type="date" value="'+esc(date)+'" onchange="APP.calendarTodayDate=this.value;APP.attTimePickId=null;render();">'+
+  '</div>'+
+  '<div class="seg" style="margin-bottom:12px;">'+
+    '<button type="button" class="'+(f==='all'?'active':'')+'" onclick="APP.todayFilter=\'all\';render();">All ('+matched.length+')</button>'+
+    '<button type="button" class="'+(f==='reported'?'active':'')+'" onclick="APP.todayFilter=\'reported\';render();">Reported ('+reportedList.length+')</button>'+
+    '<button type="button" class="'+(f==='pending'?'active':'')+'" onclick="APP.todayFilter=\'pending\';render();">Pending ('+pendingList.length+')</button>'+
+    '<button type="button" class="'+(f==='recited'?'active':'')+'" onclick="APP.todayFilter=\'recited\';render();">Recited ('+recitedList.length+')</button>'+
   '</div>'+
   '<div class="search-wrap">'+iconSvg('search')+
     '<input id="student-search-input" type="text" placeholder="Search students" value="'+esc(APP.studentSearch)+'" oninput="APP.studentSearch=this.value;render();">'+
   '</div>'+
-  (list.length? '<div class="list">'+rows+'</div>' : '<div class="empty">'+iconSvg('today')+'<p>No active students match.</p></div>');
+  '<div class="subtle" style="margin:-4px 0 10px;font-size:11.5px;">Tap the initials circle to log attendance time as Reported. Tap a student to set status.</div>'+
+  bodyHtml;
 }
 
 /* ============================= MANAGE STARS & TALLIES (by date) ============================= */
@@ -2479,13 +2693,23 @@ function renderCalendarReport(){
   const activeList = VS().filter(s=>s.active!==false).sort(function(a,b){ return (a.name||'').localeCompare(b.name||''); });
   const rows = activeList.map(function(s){
     const rec = byId(APP.dailyRecords, s.id+'_'+date);
-    const sessCount = APP.sessions.filter(x=>x.studentId===s.id && x.date===date).length;
+    const sessList = dailySessionsFor(s.id, date);
     const tal = APP.tallies.filter(x=>x.studentId===s.id && x.date===date).reduce(function(sum,t){ return sum+(Number(t.count)||0); },0);
+    let subTxt = 'No record';
+    if(rec){
+      const norm = normStatus(rec.status);
+      const timeTxt = rec.reportedTime ? (' · '+fmtTimeDisplay(rec.reportedTime)) : '';
+      const sessTxt = sessList.length ? (' · '+formatSessionsSummary(sessList)) : (rec.session ? (' · '+rec.session) : '');
+      const perfTxt = (norm==='Recited' || Number(rec.performance)>0) ? (' · '+rec.performance+'/10') : '';
+      subTxt = esc(norm) + esc(timeTxt) + esc(sessTxt) + esc(perfTxt);
+    } else if(sessList.length){
+      subTxt = 'Sessions: '+esc(formatSessionsSummary(sessList));
+    }
     return '<div class="row-card" onclick="openDayReportModal(\''+s.id+'\',\''+date+'\')">'+
       '<div class="avatar">'+esc(initials(s.name))+'</div>'+
       '<div class="row-main">'+
         '<div class="row-title">'+esc(s.name)+'</div>'+
-        '<div class="row-sub">'+ (rec? esc(normStatus(rec.status)) + (rec.session ? (' · '+esc(rec.session)) : '') + ' · '+esc(rec.performance)+'/10' : 'No record') +'</div>'+
+        '<div class="row-sub">'+subTxt+'</div>'+
       '</div>'+
       '<div class="row-end">'+ (tal>0? '<span class="badge tallies">'+tal+' tallies</span>' : '') +'</div>'+
     '</div>';
@@ -2531,6 +2755,7 @@ function openDayReportModal(studentId, date){
     '</div>'+
     (rec? (
       '<div class="kv"><span class="k">Status</span><span class="v">'+esc(normStatus(rec.status))+'</span></div>'+
+      (rec.reportedTime ? '<div class="kv"><span class="k">Reported Time</span><span class="v">'+esc(fmtTimeDisplay(rec.reportedTime))+'</span></div>' : '')+
       (rec.juz ? ('<div class="kv"><span class="k">Juz</span><span class="v">Juz '+esc(rec.juz)+'</span></div>' +
                   '<div class="kv"><span class="k">Pages</span><span class="v">'+(rec.fromPage&&rec.toPage?('Pg '+esc(rec.fromPage)+'–'+esc(rec.toPage)):(rec.toPage?('Pg '+esc(rec.toPage)):'—'))+' (of 20)</span></div>')
                : (rec.session ? '<div class="kv"><span class="k">Session</span><span class="v">'+esc(rec.session)+'</span></div>' : ''))+
@@ -2671,11 +2896,15 @@ function studentStatBlock(s, stats, periodLabel, periodFilterFn, hideWho, rangeF
     if(dr){
       recordedDays++;
       const norm = normStatus(dr.status);
-      statusDisplay = statusBadge(dr.status);
+      statusDisplay = statusBadge(dr.status) + (dr.reportedTime ? '<div class="subtle" style="font-size:10px;margin-top:2px;">'+esc(fmtTimeDisplay(dr.reportedTime))+'</div>' : '');
       if(norm === 'Recited') recitedDays++;
       statusCounts[norm] = (statusCounts[norm] || 0) + 1;
 
-      if(dr.juz){
+      if(dSess.length && s.studyType !== 'Doura'){
+        juzDisplay = dSess.map(function(ss){ return ss.juz ? ('Juz ' + ss.juz) : '-'; }).join(', ');
+        fromPgDisplay = dSess.map(function(ss){ return ss.fromPage || '-'; }).join(', ');
+        toPgDisplay = dSess.map(function(ss){ return ss.toPage || '-'; }).join(', ');
+      } else if(dr.juz){
         juzDisplay = 'Juz ' + dr.juz;
         fromPgDisplay = (dr.fromPage !== undefined && dr.fromPage !== null && dr.fromPage !== '') ? String(dr.fromPage) : '-';
         toPgDisplay = (dr.toPage !== undefined && dr.toPage !== null && dr.toPage !== '') ? String(dr.toPage) : '-';
@@ -2690,9 +2919,9 @@ function studentStatBlock(s, stats, periodLabel, periodFilterFn, hideWho, rangeF
           if(ms) toPgDisplay = ms[1];
         }
       } else if(dSess.length){
-        juzDisplay = dSess.map(function(s){ return s.juz ? ('Juz ' + s.juz) : '-'; }).join(', ');
-        fromPgDisplay = dSess.map(function(s){ return s.fromPage || '-'; }).join(', ');
-        toPgDisplay = dSess.map(function(s){ return s.toPage || '-'; }).join(', ');
+        juzDisplay = dSess.map(function(ss){ return ss.juz ? ('Juz ' + ss.juz) : '-'; }).join(', ');
+        fromPgDisplay = dSess.map(function(ss){ return ss.fromPage || '-'; }).join(', ');
+        toPgDisplay = dSess.map(function(ss){ return ss.toPage || '-'; }).join(', ');
       }
 
       if(dr.performance !== undefined && dr.performance !== null && dr.performance !== '') {
@@ -3955,7 +4184,11 @@ function exportStudentCsv(){
     const rec = byId(APP.dailyRecords, s.id+'_'+d);
     const sess = APP.sessions.filter(function(x){ return x.studentId===s.id && x.date===d; });
     let recJuz = '-', recFrom = '-', recTo = '-';
-    if(rec){
+    if(sess.length && s.studyType !== 'Doura'){
+      recJuz = sess.map(function(x){ return x.juz ? ('Juz ' + x.juz) : '-'; }).join(', ');
+      recFrom = sess.map(function(x){ return x.fromPage || '-'; }).join(', ');
+      recTo = sess.map(function(x){ return x.toPage || '-'; }).join(', ');
+    } else if(rec){
       if(rec.juz){
         recJuz = 'Juz ' + rec.juz;
         recFrom = (rec.fromPage !== undefined && rec.fromPage !== '') ? rec.fromPage : '-';
@@ -3971,10 +4204,11 @@ function exportStudentCsv(){
       recFrom = sess.map(function(x){ return x.fromPage || '-'; }).join(', ');
       recTo = sess.map(function(x){ return x.toPage || '-'; }).join(', ');
     }
+    const statusCsv = rec ? (normStatus(rec.status) + (rec.reportedTime ? ' (' + fmtTimeDisplay(rec.reportedTime) + ')' : '')) : 'Unrecorded';
     rows.push([
       d,
       dayOfWeekName(d),
-      rec ? normStatus(rec.status) : 'Unrecorded',
+      statusCsv,
       recJuz,
       recFrom,
       recTo,
@@ -4301,7 +4535,13 @@ function studentProfileDetailHtml(studentId, isAdmin){
     '</div>'+
     '<div class="divider"></div>'+
     '<div class="section-title small">Recent Daily Records ('+fmtMonthDisplay(profMonth)+')</div>'+
-    (drHist.length? '<div class="list">'+ drHist.map(function(r){ const isT = r.date===todayStr(), rec = normStatus(r.status)==='Recited'; return '<div class="kv'+(isT?' today-hl':'')+'"><span class="k">'+(isT?'<b>'+fmtDateDisplay(r.date)+'</b><span class="today-tag">Today</span>':fmtDateDisplay(r.date))+' — '+(rec?'<span class="st-recited">Recited</span>':esc(normStatus(r.status)))+(r.session?' ('+esc(r.session)+')':'')+'</span><span class="v">'+r.performance+'/10</span></div>'; }).join('') +'</div>' : '<div class="subtle">No daily records for '+fmtMonthDisplay(profMonth)+'.</div>')+
+    (drHist.length? '<div class="list">'+ drHist.map(function(r){
+      const isT = r.date===todayStr(), stN = normStatus(r.status), isRec = stN==='Recited';
+      const sessList = isRec ? dailySessionsFor(studentId, r.date) : [];
+      const sessTxt = sessList.length ? formatSessionsSummary(sessList) : (r.session || '');
+      const rightVal = (isRec || Number(r.performance)>0) ? (r.performance+'/10') : (r.reportedTime ? esc(fmtTimeDisplay(r.reportedTime)) : esc(stN));
+      return '<div class="kv'+(isT?' today-hl':'')+'"><span class="k">'+(isT?'<b>'+fmtDateDisplay(r.date)+'</b><span class="today-tag">Today</span>':fmtDateDisplay(r.date))+' — '+(isRec?'<span class="st-recited">Recited</span>':esc(stN))+(sessTxt?' ('+esc(sessTxt)+')':'')+(isRec && r.reportedTime ? ' · '+esc(fmtTimeDisplay(r.reportedTime)) : '')+'</span><span class="v">'+rightVal+'</span></div>';
+    }).join('') +'</div>' : '<div class="subtle">No daily records for '+fmtMonthDisplay(profMonth)+'.</div>')+
     '<div class="divider"></div>'+
     '<div class="section-title small">Recent Stars ('+fmtMonthDisplay(profMonth)+')</div>'+
     (starsList.length? '<div class="list">'+starsList.join('')+'</div>' : '<div class="subtle">No stars for '+fmtMonthDisplay(profMonth)+'.</div>')+
@@ -4370,25 +4610,112 @@ function openStudentProfile(studentId){
   );
 }
 
-/* ---- Daily entry (status + performance + remarks + sessions) ---- */
+/* ---- Daily entry (step 1: all statuses -> step 2: session page only on Recited) ---- */
 let MODAL_SESSIONS = [];
 function openDailyEntryModal(studentId, date){
   const s = byId(APP.students, studentId);
   if(!s) return;
   const rec = byId(APP.dailyRecords, studentId+'_'+date);
-  MODAL_SESSIONS = APP.sessions.filter(x=>x.studentId===studentId && x.date===date).sort(function(a,b){ return a.sessionNo-b.sessionNo; }).map(function(x){ return Object.assign({},x); });
+  const curStatus = rec ? normStatus(rec.status) : '';
+  const showNonRecited = !!(rec && curStatus && curStatus !== 'Recited');
+  const isReported = curStatus === 'Reported';
+  const studyType = s.studyType || 'Hifz';
+  const defaultTime = (rec && rec.reportedTime) ? rec.reportedTime : currentTime24();
 
-  GUARD_NEXT = true;
+  GUARD_NEXT = false;
   openModal(
     '<div class="modal-head">'+
-      '<div class="modal-title">'+esc(s.name)+'<span class="sub">'+fmtDateDisplay(date)+' · '+esc(s.batch||'—')+'</span></div>'+
+      '<div class="modal-title">Status — '+esc(s.name)+'<span class="sub">'+fmtDateDisplay(date)+' · '+esc(s.batch||'—')+' · '+esc(studyType)+'</span></div>'+
       '<button class="modal-close" onclick="requestCloseModal()">'+iconSvg('close')+'</button>'+
     '</div>'+
-    '<div class="field"><label>Status</label>'+
-      '<div class="chip-select" id="de-status">'+ ENTRY_STATUS_OPTIONS.map(function(st){
-        return '<div class="chip-opt '+((rec&&normStatus(rec.status)===st)||(!rec&&st==='Recited')?'active':'')+'" data-val="'+esc(st)+'" onclick="selectChip(this)">'+st+'</div>';
+    (rec && rec.reportedTime ? '<div class="banner success" style="margin-bottom:12px;">Attendance reported at <b>'+esc(fmtTimeDisplay(rec.reportedTime))+'</b></div>' : '')+
+    '<div class="field" style="margin-bottom:10px;"><label>Select Status</label>'+
+      '<div class="status-pick-grid" id="de-status">'+ ENTRY_STATUS_OPTIONS.map(function(st){
+        const active = curStatus === st;
+        if(st === 'Recited'){
+          return '<button type="button" class="status-pick-btn recited-opt'+(active?' active':'')+'" data-val="Recited" onclick="openSessionEntryModal(\''+studentId+'\',\''+date+'\')"><span>Recited</span><span style="font-size:15px;">→</span></button>';
+        }
+        return '<button type="button" class="status-pick-btn'+(active?' active':'')+'" data-val="'+esc(st)+'" onclick="selectDailyStatusChip(this,\''+studentId+'\',\''+date+'\')"><span>'+esc(st)+'</span></button>';
       }).join('') +'</div>'+
     '</div>'+
+    '<div id="de-status-extra" style="display:'+(showNonRecited?'block':'none')+';">'+
+      '<div class="field" id="de-time-wrap" style="display:'+(isReported?'block':'none')+';"><label>Reported Time</label><input id="de-reported-time" type="time" value="'+esc(defaultTime)+'" oninput="MODAL_DIRTY=true;"></div>'+
+      '<div class="field"><label>Remarks</label><textarea id="de-status-remarks" placeholder="Optional remarks" oninput="MODAL_DIRTY=true;">'+esc(rec?rec.remarks:'')+'</textarea></div>'+
+      '<div class="modal-actions">'+
+        (rec? '<button type="button" class="btn danger" onclick="confirmDeleteDailyRecord(\''+studentId+'\',\''+date+'\')">'+iconSvg('trash')+' Delete</button>' : '')+
+        '<button type="button" class="btn outline" onclick="requestCloseModal()">Cancel</button>'+
+        '<button type="button" class="btn" id="de-status-save-btn" onclick="submitNonRecitedStatus(\''+studentId+'\',\''+date+'\')">Save Status</button>'+
+      '</div>'+
+    '</div>'+
+    '<div id="de-status-idle-actions" class="modal-actions" style="display:'+(showNonRecited?'none':'flex')+';margin-top:8px;">'+
+      (rec? '<button type="button" class="btn danger" onclick="confirmDeleteDailyRecord(\''+studentId+'\',\''+date+'\')">'+iconSvg('trash')+' Delete</button>' : '')+
+      '<button type="button" class="btn outline" onclick="requestCloseModal()">Close</button>'+
+      (curStatus==='Recited' ? '<button type="button" class="btn" onclick="openSessionEntryModal(\''+studentId+'\',\''+date+'\')">Session Page →</button>' : '')+
+    '</div>'
+  );
+}
+function selectDailyStatusChip(el, studentId, date){
+  const wrap = document.getElementById('de-status');
+  if(wrap){
+    wrap.querySelectorAll('.status-pick-btn').forEach(function(b){ b.classList.remove('active'); });
+  }
+  el.classList.add('active');
+  const val = el.getAttribute('data-val');
+  const extra = document.getElementById('de-status-extra');
+  const idleActs = document.getElementById('de-status-idle-actions');
+  const timeWrap = document.getElementById('de-time-wrap');
+  const timeIn = document.getElementById('de-reported-time');
+  const rec = byId(APP.dailyRecords, studentId+'_'+date);
+  if(extra) extra.style.display = 'block';
+  if(idleActs) idleActs.style.display = 'none';
+  if(timeWrap) timeWrap.style.display = (val === 'Reported') ? 'block' : 'none';
+  if(val === 'Reported' && timeIn && !timeIn.value){
+    timeIn.value = (rec && rec.reportedTime) ? rec.reportedTime : currentTime24();
+  }
+  if(!rec || normStatus(rec.status) !== val) MODAL_DIRTY = true;
+}
+function backToStatusModal(studentId, date){
+  // Pop previous status view from stack if present so Back always renders fresh status options cleanly
+  if(MODAL_STACK.length && modalTitleOf(MODAL_STACK[MODAL_STACK.length-1]).indexOf('Status — ')===0){
+    MODAL_STACK.pop();
+  }
+  MODAL_DIRTY = false;
+  const root = document.getElementById('modal-root');
+  if(root) root.innerHTML = '';
+  openDailyEntryModal(studentId, date);
+}
+let STATUS_SAVING = false;
+async function submitNonRecitedStatus(studentId, date){
+  if(STATUS_SAVING) return;
+  const activeBtn = document.querySelector('#de-status .status-pick-btn.active');
+  const status = activeBtn ? activeBtn.getAttribute('data-val') : '';
+  if(!status || status === 'Recited'){ toast('Please select a status'); return; }
+  const remarksEl = document.getElementById('de-status-remarks');
+  const remarks = remarksEl ? remarksEl.value : '';
+  const timeEl = document.getElementById('de-reported-time');
+  const prevRec = byId(APP.dailyRecords, studentId+'_'+date);
+  const repTime = (status === 'Reported') ? ((timeEl && timeEl.value) ? timeEl.value : (prevRec && prevRec.reportedTime ? prevRec.reportedTime : currentTime24())) : undefined;
+
+  STATUS_SAVING = true;
+  const btn = document.getElementById('de-status-save-btn');
+  if(btn){ btn.disabled = true; btn.textContent = 'Saving...'; }
+
+  closeModal();
+  toast(status + ' saved');
+  STATUS_SAVING = false;
+
+  saveDailyRecord(studentId, date, 0, status, remarks, null, null, null, null, repTime).catch(function(err){
+    console.error('Save status error:', err);
+  });
+}
+function openSessionEntryModal(studentId, date){
+  const s = byId(APP.students, studentId);
+  if(!s) return;
+  const rec = byId(APP.dailyRecords, studentId+'_'+date);
+  const isDoura = s.studyType === 'Doura';
+  MODAL_SESSIONS = APP.sessions.filter(x=>x.studentId===studentId && x.date===date).sort(function(a,b){ return a.sessionNo-b.sessionNo; }).map(function(x){ return Object.assign({},x); });
+
+  const sessionSectionHtml = isDoura ? (
     '<div class="field-row" style="margin-bottom:10px;">'+
       '<div class="field" style="flex:1;">'+
         '<label>Session Juz (1–30)</label>'+
@@ -4403,15 +4730,35 @@ function openDailyEntryModal(studentId, date){
         '<input id="de-to-page" type="number" min="1" max="20" step="1" placeholder="1–20" value="'+esc(rec?(rec.toPage||''):'')+'">'+
       '</div>'+
     '</div>'+
-    '<div class="subtle" style="margin:-4px 0 12px;font-size:11px;">Each Juz has 20 pages (1–20).</div>'+
+    '<div class="subtle" style="margin:-4px 0 12px;font-size:11px;">Each Juz has 20 pages (1–20).</div>'
+  ) : (
+    '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">'+
+      '<div class="section-title small" style="margin:0;">Recitation Sessions</div>'+
+      '<button type="button" class="btn small outline" onclick="openSessionModal(\''+studentId+'\',\''+date+'\')">'+iconSvg('plus')+' Add Session</button>'+
+    '</div>'+
+    '<div id="de-sessions-list">'+renderModalSessionsList(studentId,date)+'</div>'+
+    '<div class="divider"></div>'
+  );
+
+  GUARD_NEXT = true;
+  openModal(
+    '<div class="modal-head">'+
+      '<div class="modal-title">Recitation — '+esc(s.name)+'<span class="sub">'+fmtDateDisplay(date)+' · '+esc(s.batch||'—')+' · '+esc(isDoura?'Doura':'Hifz')+'</span></div>'+
+      '<button class="modal-close" onclick="requestCloseModal()">'+iconSvg('close')+'</button>'+
+    '</div>'+
+    '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;padding:8px 12px;border-radius:12px;background:var(--success-bg);border:1px solid var(--success-border);">'+
+      '<span style="font-size:12.5px;font-weight:700;color:var(--success);">Status: Recited'+(rec&&rec.reportedTime?' · '+esc(fmtTimeDisplay(rec.reportedTime)):'')+'</span>'+
+      '<button type="button" class="btn small outline" style="padding:5px 10px;font-size:11.5px;" onclick="backToStatusModal(\''+studentId+'\',\''+date+'\')">Change Status</button>'+
+    '</div>'+
+    sessionSectionHtml+
     '<div class="field"><label>Performance Score (0–10)</label>'+
       '<input id="de-score" type="number" min="0" max="10" value="'+(rec?rec.performance:0)+'">'+
     '</div>'+
     '<div class="field"><label>Remarks</label><textarea id="de-remarks" placeholder="Optional remarks">'+esc(rec?rec.remarks:'')+'</textarea></div>'+
     '<div class="modal-actions">'+
-      (rec? '<button class="btn danger" onclick="confirmDeleteDailyRecord(\''+studentId+'\',\''+date+'\')">'+iconSvg('trash')+' Delete</button>' : '')+
-      '<button class="btn outline" onclick="requestCloseModal()">Cancel</button>'+
-      '<button class="btn" id="de-btn-save" onclick="submitDailyEntry(\''+studentId+'\',\''+date+'\')">Save Daily Record</button>'+
+      (rec? '<button type="button" class="btn danger" onclick="confirmDeleteDailyRecord(\''+studentId+'\',\''+date+'\')">'+iconSvg('trash')+' Delete</button>' : '')+
+      '<button type="button" class="btn outline" onclick="backToStatusModal(\''+studentId+'\',\''+date+'\')">← Back</button>'+
+      '<button type="button" class="btn" id="de-btn-save" onclick="submitDailyEntry(\''+studentId+'\',\''+date+'\')">Save Daily Record</button>'+
     '</div>'
   );
 }
@@ -4423,14 +4770,14 @@ function selectChip(el){
   if(ov && ov.setAttribute){ ov.setAttribute('data-dirty','1'); if(ov.querySelector('.modal-sheet[oninput]')) MODAL_DIRTY = true; }
 }
 function renderModalSessionsList(studentId,date){
-  if(!MODAL_SESSIONS.length) return '<div class="subtle" style="margin-bottom:10px;">No sessions recorded yet.</div>';
+  if(!MODAL_SESSIONS.length) return '<div class="subtle" style="margin-bottom:10px;">No sessions recorded yet. Tap "+ Add Session" to log recitation.</div>';
   return MODAL_SESSIONS.map(function(sess, idx){
     return '<div class="session-item">'+
       '<div class="n">'+sess.sessionNo+'</div>'+
       '<div class="info"><div class="t">'+esc(sessionTypeLabel(sess.type))+' · Juz '+esc(sess.juz||'—')+'</div>'+
       '<div class="d">Pg '+esc(sess.fromPage)+'–'+esc(sess.toPage)+' · '+esc(sess.mistakes||0)+' mistakes · '+esc(sess.result)+'</div></div>'+
-      '<button class="icon-btn" onclick="openSessionModal(\''+studentId+'\',\''+date+'\','+idx+')">'+iconSvg('edit')+'</button>'+
-      '<button class="icon-btn" onclick="removeModalSession('+idx+')">'+iconSvg('trash')+'</button>'+
+      '<button type="button" class="icon-btn" onclick="openSessionModal(\''+studentId+'\',\''+date+'\','+idx+')">'+iconSvg('edit')+'</button>'+
+      '<button type="button" class="icon-btn" onclick="removeModalSession('+idx+')">'+iconSvg('trash')+'</button>'+
     '</div>';
   }).join('');
 }
@@ -4442,54 +4789,64 @@ async function removeModalSession(idx){
   const sess = MODAL_SESSIONS[idx];
   if(!sess) return;
   MODAL_SESSIONS.splice(idx,1);
+  MODAL_SESSIONS.forEach(function(x,i){ x.sessionNo = i+1; });
   refreshModalSessionsList(sess.studentId, sess.date);
   if(sess.id){ await deleteSessionDoc(sess.id, sess); }
 }
 let DAILY_SAVING = false;
 async function submitDailyEntry(studentId, date){
   if(DAILY_SAVING) return;
-  DAILY_SAVING = true;
+  const s = byId(APP.students, studentId);
+  const isDoura = !!(s && s.studyType === 'Doura');
   const saveBtn = document.getElementById('de-btn-save');
-  if(saveBtn){ saveBtn.disabled = true; saveBtn.textContent = 'Saving...'; }
-
-  const statusEl = document.querySelector('#de-status .chip-opt.active');
-  const status = statusEl ? statusEl.getAttribute('data-val') : 'Recited';
   const score = document.getElementById('de-score') ? document.getElementById('de-score').value : 0;
   const remarks = document.getElementById('de-remarks') ? document.getElementById('de-remarks').value : '';
-
-  const juzEl = document.getElementById('de-juz');
-  const fromEl = document.getElementById('de-from-page');
-  const toEl = document.getElementById('de-to-page');
-  const juz = (juzEl && juzEl.value !== '') ? parseInt(juzEl.value, 10) : '';
-  const fromPage = (fromEl && fromEl.value !== '') ? parseInt(fromEl.value, 10) : '';
-  const toPage = (toEl && toEl.value !== '') ? parseInt(toEl.value, 10) : '';
-
-  if(juz !== '' && (juz < 1 || juz > 30)){ toast('Juz must be between 1 and 30'); if(saveBtn){ saveBtn.disabled = false; saveBtn.textContent = 'Save Daily Record'; } DAILY_SAVING = false; return; }
-  if(fromPage !== '' && (fromPage < 1 || fromPage > 20)){ toast('From Page must be between 1 and 20 (20 pages per Juz)'); if(saveBtn){ saveBtn.disabled = false; saveBtn.textContent = 'Save Daily Record'; } DAILY_SAVING = false; return; }
-  if(toPage !== '' && (toPage < 1 || toPage > 20)){ toast('To Page must be between 1 and 20 (20 pages per Juz)'); if(saveBtn){ saveBtn.disabled = false; saveBtn.textContent = 'Save Daily Record'; } DAILY_SAVING = false; return; }
-  if(fromPage !== '' && toPage !== '' && toPage < fromPage){ toast('"To Page" cannot be before "From Page"'); if(saveBtn){ saveBtn.disabled = false; saveBtn.textContent = 'Save Daily Record'; } DAILY_SAVING = false; return; }
+  const status = 'Recited';
 
   let sessionStr = '';
-  if(juz !== ''){
-    sessionStr = 'Juz ' + juz;
-    if(fromPage !== '' && toPage !== ''){
-      sessionStr += ' - Pg ' + fromPage + (fromPage !== toPage ? ('–' + toPage) : '');
-    } else if(toPage !== ''){
-      sessionStr += ' - Pg ' + toPage;
+  let juz = '';
+  let fromPage = '';
+  let toPage = '';
+
+  if(isDoura){
+    const juzEl = document.getElementById('de-juz');
+    const fromEl = document.getElementById('de-from-page');
+    const toEl = document.getElementById('de-to-page');
+    juz = (juzEl && juzEl.value !== '') ? parseInt(juzEl.value, 10) : '';
+    fromPage = (fromEl && fromEl.value !== '') ? parseInt(fromEl.value, 10) : '';
+    toPage = (toEl && toEl.value !== '') ? parseInt(toEl.value, 10) : '';
+
+    if(juz !== '' && (juz < 1 || juz > 30)){ toast('Juz must be between 1 and 30'); return; }
+    if(fromPage !== '' && (fromPage < 1 || fromPage > 20)){ toast('From Page must be between 1 and 20 (20 pages per Juz)'); return; }
+    if(toPage !== '' && (toPage < 1 || toPage > 20)){ toast('To Page must be between 1 and 20 (20 pages per Juz)'); return; }
+    if(fromPage !== '' && toPage !== '' && toPage < fromPage){ toast('"To Page" cannot be before "From Page"'); return; }
+
+    if(juz !== ''){
+      sessionStr = 'Juz ' + juz;
+      if(fromPage !== '' && toPage !== ''){
+        sessionStr += ' - Pg ' + fromPage + (fromPage !== toPage ? ('–' + toPage) : '');
+      } else if(toPage !== ''){
+        sessionStr += ' - Pg ' + toPage;
+      }
     }
+  } else {
+    sessionStr = formatSessionsSummary(MODAL_SESSIONS);
+    juz = null;
+    fromPage = null;
+    toPage = null;
   }
+
+  DAILY_SAVING = true;
+  if(saveBtn){ saveBtn.disabled = true; saveBtn.textContent = 'Saving...'; }
 
   // Close modal instantly and toast right away!
   closeModal();
   toast('Daily record saved');
+  DAILY_SAVING = false;
 
-  try {
-    await saveDailyRecord(studentId, date, score, status, remarks, sessionStr, juz, fromPage, toPage);
-  } catch(err) {
+  saveDailyRecord(studentId, date, score, status, remarks, sessionStr, juz, fromPage, toPage, undefined).catch(function(err){
     console.error('Save daily record error:', err);
-  } finally {
-    DAILY_SAVING = false;
-  }
+  });
 }
 function confirmDeleteDailyRecord(studentId, date){
   PENDING_CONFIRM = function(){
@@ -4499,31 +4856,33 @@ function confirmDeleteDailyRecord(studentId, date){
     const autoId = id+'_auto';
     const tIdx = APP.tallies.findIndex(function(t){ return t.id === autoId; });
     if(tIdx !== -1) APP.tallies.splice(tIdx, 1);
+    const sessToDelete = APP.sessions.filter(function(x){ return x.studentId === studentId && x.date === date; });
     APP.sessions = APP.sessions.filter(function(x){ return !(x.studentId === studentId && x.date === date); });
 
     closeModal();
     render();
     toast('Day\'s record deleted');
 
-    deleteDailyRecord(studentId, date).catch(function(err){
+    deleteDailyRecord(studentId, date, sessToDelete).catch(function(err){
       console.error('Remote deleteDailyRecord error:', err);
     });
   };
   openConfirmModal('Delete Day\'s Record', 'Delete this day\'s record? This cannot be undone.', 'Delete');
 }
-async function deleteDailyRecord(studentId, date){
+async function deleteDailyRecord(studentId, date, sessList){
   const id = studentId+'_'+date;
   const autoId = id+'_auto';
   try { await dbc('dailyRecords').doc(id).delete(); } catch(e){ console.error(e); }
   try { await dbc('tallies').doc(autoId).delete(); } catch(e){ console.error(e); }
   try {
-    const sess = APP.sessions.filter(function(x){ return x.studentId===studentId && x.date===date; });
+    const sess = sessList || APP.sessions.filter(function(x){ return x.studentId===studentId && x.date===date; });
     for(let i=0;i<sess.length;i++){ await deleteSessionDoc(sess[i].id, sess[i]); }
   } catch(e){ console.error(e); }
 }
 
 /* ---- Session sub-modal ---- */
 function openSessionModal(studentId, date, sessionIndex){
+  SESSION_SUBMITTING = false;
   const editing = sessionIndex!==undefined && sessionIndex!==null;
   const sess = editing ? MODAL_SESSIONS[sessionIndex] : null;
   const modalRoot = document.getElementById('modal-root');
@@ -4536,25 +4895,25 @@ function openSessionModal(studentId, date, sessionIndex){
   overlay.innerHTML =
     '<div class="modal-sheet">'+
       '<div class="modal-head"><div class="modal-title">'+(editing?'Edit Session':'Add Session')+'</div>'+
-      '<button class="modal-close" onclick="closeSubOverlay(this)">'+iconSvg('close')+'</button></div>'+
+      '<button type="button" class="modal-close" onclick="closeSubOverlay(this)">'+iconSvg('close')+'</button></div>'+
       '<div class="field"><label>Type</label><div class="chip-select" id="ss-type">'+
         SESSION_TYPES.map(function(t){ return '<div class="chip-opt '+((sess&&sess.type===t)||(!sess&&t==='New Learn')?'active':'')+'" data-val="'+esc(t)+'" onclick="selectChip(this)">'+esc(sessionTypeLabel(t))+'</div>'; }).join('')+
       '</div></div>'+
       '<div class="field-row">'+
-        '<div class="field"><label>Juz</label><input id="ss-juz" type="number" min="1" max="30" step="1" value="'+esc(sess?sess.juz:'')+'"></div>'+
+        '<div class="field"><label>Juz (1–30)</label><input id="ss-juz" type="number" min="1" max="30" step="1" placeholder="Juz (1–30)" value="'+esc(sess?sess.juz:'')+'"></div>'+
       '</div>'+
       '<div class="field-row">'+
-        '<div class="field"><label>From Page</label><input id="ss-from" type="number" min="1" max="20" step="1" value="'+esc(sess?sess.fromPage:'')+'"></div>'+
-        '<div class="field"><label>To Page</label><input id="ss-to" type="number" min="1" max="20" step="1" value="'+esc(sess?sess.toPage:'')+'"></div>'+
+        '<div class="field"><label>From Page (1–20)</label><input id="ss-from" type="number" min="1" max="20" step="1" placeholder="1–20" value="'+esc(sess?sess.fromPage:'')+'"></div>'+
+        '<div class="field"><label>To Page (1–20)</label><input id="ss-to" type="number" min="1" max="20" step="1" placeholder="1–20" value="'+esc(sess?sess.toPage:'')+'"></div>'+
       '</div>'+
       '<div class="field-row">'+
         '<div class="field"><label>Mistakes</label><input id="ss-mistakes" type="number" min="0" value="'+esc(sess?sess.mistakes:0)+'"></div>'+
         '<div class="field"><label>Result</label><select id="ss-result">'+ RESULT_OPTIONS.map(function(r){ return '<option value="'+r+'" '+(sess&&sess.result===r?'selected':'')+'>'+r+'</option>'; }).join('') +'</select></div>'+
       '</div>'+
-      '<div class="field"><label>Remarks</label><textarea id="ss-remarks">'+esc(sess?sess.remarks:'')+'</textarea></div>'+
+      '<div class="field"><label>Remarks</label><textarea id="ss-remarks" placeholder="Optional remarks">'+esc(sess?sess.remarks:'')+'</textarea></div>'+
       '<div class="modal-actions">'+
-        '<button class="btn outline" onclick="closeSubOverlay(this)">Cancel</button>'+
-        '<button class="btn" onclick="submitSessionForm(\''+studentId+'\',\''+date+'\','+(editing?sessionIndex:'null')+',this)">Save Session</button>'+
+        '<button type="button" class="btn outline" onclick="closeSubOverlay(this)">Cancel</button>'+
+        '<button type="button" class="btn" onclick="submitSessionForm(\''+studentId+'\',\''+date+'\','+(editing?sessionIndex:'null')+',this)">Save Session</button>'+
       '</div>'+
     '</div>';
   modalRoot.appendChild(overlay);
@@ -4564,32 +4923,35 @@ async function submitSessionForm(studentId, date, sessionIndex, btnEl){
   const overlay = btnEl.closest('.modal-overlay');
   const typeEl = overlay.querySelector('#ss-type .chip-opt.active');
   const type = typeEl ? typeEl.getAttribute('data-val') : 'New Learn';
-  const juz = overlay.querySelector('#ss-juz').value;
-  const fromPage = overlay.querySelector('#ss-from').value;
-  const toPage = overlay.querySelector('#ss-to').value;
+  const juz = overlay.querySelector('#ss-juz').value.trim();
+  const fromPage = overlay.querySelector('#ss-from').value.trim();
+  const toPage = overlay.querySelector('#ss-to').value.trim();
   const mistakes = overlay.querySelector('#ss-mistakes').value;
   const result = overlay.querySelector('#ss-result').value;
   const remarks = overlay.querySelector('#ss-remarks').value;
+  if(!juz){ toast('Please enter Juz (1–30)'); return; }
   const data = { type:type, juz:juz, fromPage:fromPage, toPage:toPage, mistakes:mistakes, result:result, remarks:remarks };
   try{ validateSessionData(data); }catch(e){ toast(e.message); return; }
   if(SESSION_SUBMITTING) return;
   SESSION_SUBMITTING = true;
-  setTimeout(function(){ SESSION_SUBMITTING = false; }, 1500);   // ignore double-taps
+  setTimeout(function(){ SESSION_SUBMITTING = false; }, 600);
 
   if(sessionIndex!==null && sessionIndex!==undefined){
     const existing = MODAL_SESSIONS[sessionIndex];
     const oldData = Object.assign({}, existing);
     Object.assign(existing, data);
     refreshModalSessionsList(studentId, date);
+    MODAL_DIRTY = true;
     overlay.remove();
-    if(existing.id){ await updateSessionDoc(existing.id, data, oldData); }
+    if(existing.id){ updateSessionDoc(existing.id, data, oldData).catch(function(e){ console.error(e); }); }
   } else {
-    const tempEntry = Object.assign({ sessionNo: MODAL_SESSIONS.length+1, studentId:studentId, date:date }, data);
+    const presetId = dbc('sessions').doc().id;
+    const tempEntry = Object.assign({ id: presetId, sessionNo: MODAL_SESSIONS.length+1, studentId:studentId, date:date }, data);
     MODAL_SESSIONS.push(tempEntry);
     refreshModalSessionsList(studentId, date);
+    MODAL_DIRTY = true;
     overlay.remove();
-    const newId = await addSession(studentId, date, data);
-    tempEntry.id = newId;
+    addSession(studentId, date, data, presetId).catch(function(e){ console.error(e); });
   }
 }
 
