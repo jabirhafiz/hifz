@@ -559,9 +559,7 @@ const APP = {
   studentActiveTab:'active',
   todayDate: todayStr(),
   todayFilter:'all',
-  attTimePickId:null,
-  attTimePickDate:null,
-  attTimePickVal:null,
+  attTimePicks:(function(){ try{ const r=localStorage.getItem('hifz_att_picks'); return r?JSON.parse(r):{}; }catch(e){ return {}; } })(),
   reportsTab:'student',
   calendarDate: todayStr(),
   reportStudentId:'',
@@ -1702,6 +1700,7 @@ async function saveDailyRecord(studentId, date, performance, status, remarks, se
   const exIdx = APP.dailyRecords.findIndex(function(r){ return r.id === id; });
   if(exIdx !== -1) APP.dailyRecords[exIdx] = optimisticRec;
   else APP.dailyRecords.push(optimisticRec);
+  clearAttPick(studentId, date);
   render();
 
   try {
@@ -2246,7 +2245,6 @@ function renderMain(){
 /* ============================= DASHBOARD ============================= */
 function openTodayFilter(){
   APP.calendarTodayDate = APP.todayDate;
-  APP.attTimePickId = null;
   goView('today');
 }
 function renderDashboard(){
@@ -2389,38 +2387,45 @@ function renderStudentsView(){
 }
 
 /* ============================= TODAY ============================= */
+function saveAttPicks(){
+  try{ localStorage.setItem('hifz_att_picks', JSON.stringify(APP.attTimePicks||{})); }catch(e){}
+}
+function getAttPick(studentId, date){
+  return (APP.attTimePicks && APP.attTimePicks[date] && APP.attTimePicks[date][studentId]) || '';
+}
+function setAttPick(studentId, date, timeVal){
+  if(!APP.attTimePicks) APP.attTimePicks = {};
+  if(!APP.attTimePicks[date]) APP.attTimePicks[date] = {};
+  APP.attTimePicks[date][studentId] = timeVal;
+  saveAttPicks();
+}
+function clearAttPick(studentId, date){
+  if(APP.attTimePicks && APP.attTimePicks[date] && APP.attTimePicks[date][studentId]){
+    delete APP.attTimePicks[date][studentId];
+    if(!Object.keys(APP.attTimePicks[date]).length) delete APP.attTimePicks[date];
+    saveAttPicks();
+  }
+}
 function tapAvatarAttendance(ev, studentId, date){
   if(ev && ev.stopPropagation) ev.stopPropagation();
   const rec = byId(APP.dailyRecords, studentId+'_'+date);
   if(rec){
-    APP.attTimePickId = null;
-    APP.attTimePickDate = null;
-    APP.attTimePickVal = null;
+    clearAttPick(studentId, date);
     openDailyEntryModal(studentId, date);
     return;
   }
-  if(APP.attTimePickId === studentId && APP.attTimePickDate === date){
-    APP.attTimePickId = null;
-    APP.attTimePickDate = null;
-    APP.attTimePickVal = null;
-  } else {
-    APP.attTimePickId = studentId;
-    APP.attTimePickDate = date;
-    APP.attTimePickVal = currentTime24();
+  if(!getAttPick(studentId, date)){
+    setAttPick(studentId, date, currentTime24());
   }
   render();
 }
-function cancelAvatarAttendance(){
-  APP.attTimePickId = null;
-  APP.attTimePickDate = null;
-  APP.attTimePickVal = null;
+function cancelAvatarAttendance(studentId, date){
+  clearAttPick(studentId, date);
   render();
 }
 function confirmAvatarAttendance(studentId, date){
-  const t = APP.attTimePickVal || currentTime24();
-  APP.attTimePickId = null;
-  APP.attTimePickDate = null;
-  APP.attTimePickVal = null;
+  const t = getAttPick(studentId, date) || currentTime24();
+  clearAttPick(studentId, date);
   const s = byId(APP.students, studentId);
   saveDailyRecord(studentId, date, 0, 'Reported', '', undefined, undefined, undefined, undefined, t).catch(function(err){
     console.error('Attendance save error:', err);
@@ -2428,15 +2433,13 @@ function confirmAvatarAttendance(studentId, date){
   toast((s ? s.name : 'Student') + ' marked Reported at ' + fmtTimeDisplay(t));
 }
 function openTodayStudentRow(studentId, date){
-  APP.attTimePickId = null;
-  APP.attTimePickDate = null;
-  APP.attTimePickVal = null;
   openDailyEntryModal(studentId, date);
 }
 function renderTodayRow(s, date){
   const rec = byId(APP.dailyRecords, s.id+'_'+date);
   const done = !!rec;
-  const pickingTime = (!done && APP.attTimePickId === s.id && APP.attTimePickDate === date);
+  const pickedTime = !done ? getAttPick(s.id, date) : '';
+  const pickingTime = !!pickedTime;
   const norm = done ? normStatus(rec.status) : '';
   const sessList = dailySessionsFor(s.id, date);
   const sessText = (done && norm==='Recited') ? (sessList.length ? formatSessionsSummary(sessList) : (rec && rec.session ? rec.session : '')) : '';
@@ -2454,11 +2457,11 @@ function renderTodayRow(s, date){
   }
 
   const leftEl = pickingTime
-    ? '<button type="button" class="att-time-pill" onclick="event.stopPropagation();confirmAvatarAttendance(\''+s.id+'\',\''+date+'\')">'+iconSvg('clock')+'<span>'+esc(fmtTimeDisplay(APP.attTimePickVal))+'</span></button>'
+    ? '<button type="button" class="att-time-pill" onclick="event.stopPropagation();confirmAvatarAttendance(\''+s.id+'\',\''+date+'\')">'+iconSvg('clock')+'<span>'+esc(fmtTimeDisplay(pickedTime))+'</span></button>'
     : '<div class="avatar avatar-att" onclick="tapAvatarAttendance(event,\''+s.id+'\',\''+date+'\')" title="'+(done?'View status':'Tap to mark Reported time')+'">'+esc(initials(s.name))+'</div>';
 
   const rightEl = pickingTime
-    ? '<button type="button" class="att-cancel-btn" title="Cancel" onclick="event.stopPropagation();cancelAvatarAttendance()">'+iconSvg('close')+'</button>'
+    ? '<button type="button" class="att-cancel-btn" title="Cancel" onclick="event.stopPropagation();cancelAvatarAttendance(\''+s.id+'\',\''+date+'\')">'+iconSvg('close')+'</button>'
     : (done
         ? statusBadge(rec.status) + (timeText ? '<div class="att-time-tag">'+esc(timeText)+'</div>' : '')
         : '<span class="badge pending">Pending</span>');
@@ -2517,7 +2520,7 @@ function renderTodayView(){
   '<div class="section-title">Today\'s Records</div>'+
   '<div class="field" style="margin-bottom:14px;">'+
     '<label>Date</label>'+
-    '<input type="date" value="'+esc(date)+'" onchange="APP.calendarTodayDate=this.value;APP.attTimePickId=null;render();">'+
+    '<input type="date" value="'+esc(date)+'" onchange="APP.calendarTodayDate=this.value;render();">'+
   '</div>'+
   '<div class="search-wrap">'+iconSvg('search')+
     '<input id="student-search-input" type="text" placeholder="Search students" value="'+esc(APP.studentSearch)+'" oninput="APP.studentSearch=this.value;render();">'+
@@ -4703,11 +4706,12 @@ function openDailyEntryModal(studentId, date){
   const s = byId(APP.students, studentId);
   if(!s) return;
   const rec = byId(APP.dailyRecords, studentId+'_'+date);
+  const pickedTime = getAttPick(studentId, date);
   const curStatus = rec ? normStatus(rec.status) : '';
   const showNonRecited = !!(rec && curStatus && curStatus !== 'Recited');
   const isReported = curStatus === 'Reported';
   const studyType = s.studyType || 'Hifz';
-  const defaultTime = (rec && rec.reportedTime) ? rec.reportedTime : currentTime24();
+  const defaultTime = (rec && rec.reportedTime) ? rec.reportedTime : (pickedTime || currentTime24());
 
   GUARD_NEXT = false;
   openModal(
@@ -4715,7 +4719,7 @@ function openDailyEntryModal(studentId, date){
       '<div class="modal-title">Status — '+esc(s.name)+'<span class="sub">'+fmtDateDisplay(date)+' · '+esc(s.batch||'—')+' · '+esc(studyType)+'</span></div>'+
       '<button class="modal-close" onclick="requestCloseModal()">'+iconSvg('close')+'</button>'+
     '</div>'+
-    (rec && rec.reportedTime ? '<div class="banner success" style="margin-bottom:12px;">Attendance reported at <b>'+esc(fmtTimeDisplay(rec.reportedTime))+'</b></div>' : '')+
+    (rec && rec.reportedTime ? '<div class="banner success" style="margin-bottom:12px;">Attendance reported at <b>'+esc(fmtTimeDisplay(rec.reportedTime))+'</b></div>' : (pickedTime ? '<div class="banner" style="margin-bottom:12px;">Tapped time: <b>'+esc(fmtTimeDisplay(pickedTime))+'</b></div>' : ''))+
     '<div class="field" style="margin-bottom:10px;"><label>Select Status</label>'+
       '<div class="status-pick-grid" id="de-status">'+ ENTRY_STATUS_OPTIONS.map(function(st){
         const active = curStatus === st;
@@ -4781,7 +4785,8 @@ async function submitNonRecitedStatus(studentId, date){
   const remarks = remarksEl ? remarksEl.value : '';
   const timeEl = document.getElementById('de-reported-time');
   const prevRec = byId(APP.dailyRecords, studentId+'_'+date);
-  const repTime = (status === 'Reported') ? ((timeEl && timeEl.value) ? timeEl.value : (prevRec && prevRec.reportedTime ? prevRec.reportedTime : currentTime24())) : undefined;
+  const pickedTime = getAttPick(studentId, date);
+  const repTime = (status === 'Reported') ? ((timeEl && timeEl.value) ? timeEl.value : (prevRec && prevRec.reportedTime ? prevRec.reportedTime : (pickedTime || currentTime24()))) : undefined;
 
   STATUS_SAVING = true;
   const btn = document.getElementById('de-status-save-btn');
@@ -4799,6 +4804,8 @@ function openSessionEntryModal(studentId, date){
   const s = byId(APP.students, studentId);
   if(!s) return;
   const rec = byId(APP.dailyRecords, studentId+'_'+date);
+  const pickedTime = getAttPick(studentId, date);
+  const dispTime = (rec && rec.reportedTime) ? rec.reportedTime : pickedTime;
   const isDoura = s.studyType === 'Doura';
   MODAL_SESSIONS = APP.sessions.filter(x=>x.studentId===studentId && x.date===date).sort(function(a,b){ return a.sessionNo-b.sessionNo; }).map(function(x){ return Object.assign({},x); });
 
@@ -4834,7 +4841,7 @@ function openSessionEntryModal(studentId, date){
       '<button class="modal-close" onclick="requestCloseModal()">'+iconSvg('close')+'</button>'+
     '</div>'+
     '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;padding:8px 12px;border-radius:12px;background:var(--success-bg);border:1px solid var(--success-border);">'+
-      '<span style="font-size:12.5px;font-weight:700;color:var(--success);">Status: Recited'+(rec&&rec.reportedTime?' · '+esc(fmtTimeDisplay(rec.reportedTime)):'')+'</span>'+
+      '<span style="font-size:12.5px;font-weight:700;color:var(--success);">Status: Recited'+(dispTime?' · '+esc(fmtTimeDisplay(dispTime)):'')+'</span>'+
       '<button type="button" class="btn small outline" style="padding:5px 10px;font-size:11.5px;" onclick="backToStatusModal(\''+studentId+'\',\''+date+'\')">Change Status</button>'+
     '</div>'+
     sessionSectionHtml+
@@ -4927,11 +4934,14 @@ async function submitDailyEntry(studentId, date){
   if(saveBtn){ saveBtn.disabled = true; saveBtn.textContent = 'Saving...'; }
 
   // Close modal instantly and toast right away!
+  const prevRec = byId(APP.dailyRecords, studentId+'_'+date);
+  const pickedTime = getAttPick(studentId, date);
+  const carryTime = (prevRec && prevRec.reportedTime) ? undefined : (pickedTime || undefined);
   closeModal();
   toast('Daily record saved');
   DAILY_SAVING = false;
 
-  saveDailyRecord(studentId, date, score, status, remarks, sessionStr, juz, fromPage, toPage, undefined).catch(function(err){
+  saveDailyRecord(studentId, date, score, status, remarks, sessionStr, juz, fromPage, toPage, carryTime).catch(function(err){
     console.error('Save daily record error:', err);
   });
 }
