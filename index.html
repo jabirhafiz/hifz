@@ -2244,8 +2244,7 @@ function renderMain(){
 }
 
 /* ============================= DASHBOARD ============================= */
-function openTodayFilter(filter){
-  APP.todayFilter = filter || 'all';
+function openTodayFilter(){
   APP.calendarTodayDate = APP.todayDate;
   APP.attTimePickId = null;
   goView('today');
@@ -2268,14 +2267,14 @@ function renderDashboard(){
   dashGreeting()+
   '<div class="greet-date">'+esc(fmtDateDisplay(today))+'</div>'+
   '<div class="dash-stats">'+
-    '<div class="dstat primary'+(canRec?' clickable':'')+'"'+(canRec?' onclick="openTodayFilter(\'all\')"':'')+'><div class="stat-num num">'+activeStudents+'</div><div class="stat-label">Active Students</div></div>'+
-    '<div class="dstat'+(canRec?' clickable':'')+'"'+(canRec?' onclick="openTodayFilter(\'pending\')"':'')+'><div class="stat-num num">'+pending+'</div><div class="stat-label">Pending Today</div></div>'+
-    '<div class="dstat'+(canRec?' clickable':'')+'"'+(canRec?' onclick="openTodayFilter(\'recited\')"':'')+'><div class="stat-num num">'+present+'</div><div class="stat-label">Recited</div></div>'+
+    '<div class="dstat primary'+(canRec?' clickable':'')+'"'+(canRec?' onclick="openTodayFilter()"':'')+'><div class="stat-num num">'+activeStudents+'</div><div class="stat-label">Active Students</div></div>'+
+    '<div class="dstat'+(canRec?' clickable':'')+'"'+(canRec?' onclick="openTodayFilter()"':'')+'><div class="stat-num num">'+pending+'</div><div class="stat-label">Pending Today</div></div>'+
+    '<div class="dstat'+(canRec?' clickable':'')+'"'+(canRec?' onclick="openTodayFilter()"':'')+'><div class="stat-num num">'+present+'</div><div class="stat-label">Recited</div></div>'+
     '<div class="dstat"><div class="stat-num num">'+notRecited+'</div><div class="stat-label">Not Recited</div></div>'+
     '<div class="dstat"><div class="stat-num num">'+home+'</div><div class="stat-label">Home</div></div>'+
     '<div class="dstat"><div class="stat-num num">'+sick+'</div><div class="stat-label">Sick</div></div>'+
     '<div class="dstat"><div class="stat-num num">'+notReported+'</div><div class="stat-label">Not Reported</div></div>'+
-    '<div class="dstat'+(canRec?' clickable':'')+'"'+(canRec?' onclick="openTodayFilter(\'reported\')"':'')+'><div class="stat-num num">'+reported+'</div><div class="stat-label">Reported</div></div>'+
+    '<div class="dstat'+(canRec?' clickable':'')+'"'+(canRec?' onclick="openTodayFilter()"':'')+'><div class="stat-num num">'+reported+'</div><div class="stat-label">Reported</div></div>'+
   '</div>'+
   (canRec ? '<div class="quick-actions">'+
     '<button class="qa-btn wide" onclick="openPickStudentModal(\'daily\')"><div class="qa-ic">'+iconSvg('today')+'</div><span>Today\'s Record</span></button>'+
@@ -2491,56 +2490,34 @@ function renderTodayView(){
   };
 
   const reportedList = matched.filter(function(s){ const r=recOf(s); return r && normStatus(r.status)==='Reported'; }).sort(byTimeOrder);
-  const recitedList = matched.filter(function(s){ const r=recOf(s); return r && normStatus(r.status)==='Recited'; }).sort(byTimeOrder);
   const otherRecordedList = matched.filter(function(s){ const r=recOf(s); return r && normStatus(r.status)!=='Reported'; }).sort(byTimeOrder);
   const pendingList = matched.filter(function(s){ return !recOf(s); }).sort(function(a,b){ return (a.name||'').localeCompare(b.name||''); });
 
-  const f = APP.todayFilter || 'all';
   let bodyHtml = '';
-  if(f === 'reported'){
-    bodyHtml = reportedList.length
-      ? '<div class="list">'+reportedList.map(function(s){ return renderTodayRow(s, date); }).join('')+'</div>'
-      : '<div class="empty">'+iconSvg('today')+'<p>No students marked Reported yet.</p></div>';
-  } else if(f === 'pending'){
-    bodyHtml = pendingList.length
-      ? '<div class="list">'+pendingList.map(function(s){ return renderTodayRow(s, date); }).join('')+'</div>'
-      : '<div class="empty">'+iconSvg('today')+'<p>No pending students.</p></div>';
-  } else if(f === 'recited'){
-    bodyHtml = recitedList.length
-      ? '<div class="list">'+recitedList.map(function(s){ return renderTodayRow(s, date); }).join('')+'</div>'
-      : '<div class="empty">'+iconSvg('today')+'<p>No students have recited yet.</p></div>';
+  if(!matched.length){
+    bodyHtml = '<div class="empty">'+iconSvg('today')+'<p>No active students match.</p></div>';
   } else {
-    if(!matched.length){
-      bodyHtml = '<div class="empty">'+iconSvg('today')+'<p>No active students match.</p></div>';
-    } else {
-      let sections = '';
-      if(reportedList.length){
-        sections += '<div class="section-title small" style="margin-top:4px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;"><span>Reported</span><span class="badge st-reported" style="font-size:11px;">'+reportedList.length+'</span></div>'+
-          '<div class="list" style="margin-bottom:16px;">'+reportedList.map(function(s){ return renderTodayRow(s, date); }).join('')+'</div>';
-      }
-      if(otherRecordedList.length){
-        sections += '<div class="section-title small" style="margin-top:4px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;"><span>Recorded</span><span class="badge success" style="font-size:11px;">'+otherRecordedList.length+'</span></div>'+
-          '<div class="list" style="margin-bottom:16px;">'+otherRecordedList.map(function(s){ return renderTodayRow(s, date); }).join('')+'</div>';
-      }
-      if(pendingList.length){
-        sections += '<div class="section-title small" style="margin-top:4px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;"><span>Pending</span><span class="badge pending" style="font-size:11px;">'+pendingList.length+'</span></div>'+
-          '<div class="list">'+pendingList.map(function(s){ return renderTodayRow(s, date); }).join('')+'</div>';
-      }
-      bodyHtml = sections;
+    let sections = '';
+    if(reportedList.length){
+      sections += '<div class="section-title small" style="margin-top:4px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;"><span>Reported</span><span class="badge st-reported" style="font-size:11px;">'+reportedList.length+'</span></div>'+
+        '<div class="list" style="margin-bottom:16px;">'+reportedList.map(function(s){ return renderTodayRow(s, date); }).join('')+'</div>';
     }
+    if(otherRecordedList.length){
+      sections += '<div class="section-title small" style="margin-top:4px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;"><span>Recorded</span><span class="badge success" style="font-size:11px;">'+otherRecordedList.length+'</span></div>'+
+        '<div class="list" style="margin-bottom:16px;">'+otherRecordedList.map(function(s){ return renderTodayRow(s, date); }).join('')+'</div>';
+    }
+    if(pendingList.length){
+      sections += '<div class="section-title small" style="margin-top:4px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;"><span>Pending</span><span class="badge pending" style="font-size:11px;">'+pendingList.length+'</span></div>'+
+        '<div class="list">'+pendingList.map(function(s){ return renderTodayRow(s, date); }).join('')+'</div>';
+    }
+    bodyHtml = sections;
   }
 
   return ''+
   '<div class="section-title">Today\'s Records</div>'+
-  '<div class="field" style="margin-bottom:12px;">'+
+  '<div class="field" style="margin-bottom:14px;">'+
     '<label>Date</label>'+
     '<input type="date" value="'+esc(date)+'" onchange="APP.calendarTodayDate=this.value;APP.attTimePickId=null;render();">'+
-  '</div>'+
-  '<div class="seg" style="margin-bottom:12px;">'+
-    '<button type="button" class="'+(f==='all'?'active':'')+'" onclick="APP.todayFilter=\'all\';render();">All ('+matched.length+')</button>'+
-    '<button type="button" class="'+(f==='reported'?'active':'')+'" onclick="APP.todayFilter=\'reported\';render();">Reported ('+reportedList.length+')</button>'+
-    '<button type="button" class="'+(f==='pending'?'active':'')+'" onclick="APP.todayFilter=\'pending\';render();">Pending ('+pendingList.length+')</button>'+
-    '<button type="button" class="'+(f==='recited'?'active':'')+'" onclick="APP.todayFilter=\'recited\';render();">Recited ('+recitedList.length+')</button>'+
   '</div>'+
   '<div class="search-wrap">'+iconSvg('search')+
     '<input id="student-search-input" type="text" placeholder="Search students" value="'+esc(APP.studentSearch)+'" oninput="APP.studentSearch=this.value;render();">'+
