@@ -830,6 +830,19 @@ function formatSessionsSummary(list){
   if(!list || !list.length) return '';
   return list.map(formatSingleSessionRef).filter(Boolean).join(', ');
 }
+function dayNoteText(rec, sessList){
+  const parts = [];
+  if(rec && rec.remarks && String(rec.remarks).trim()) parts.push(String(rec.remarks).trim());
+  if(sessList && sessList.length){
+    sessList.forEach(function(ss){
+      if(ss.remarks && String(ss.remarks).trim()){
+        const txt = String(ss.remarks).trim();
+        if(parts.indexOf(txt) === -1) parts.push(txt);
+      }
+    });
+  }
+  return parts.join('; ');
+}
 function pageCount(from,to){
   const f=Number(from), t=Number(to);
   if(!isFinite(f) || !isFinite(t) || t<f || from==='' || to==='') return 0;
@@ -2426,9 +2439,10 @@ function renderTodayRow(s, date){
   const done = !!rec;
   const pickingTime = (!done && APP.attTimePickId === s.id && APP.attTimePickDate === date);
   const norm = done ? normStatus(rec.status) : '';
-  const sessList = (done && norm==='Recited') ? dailySessionsFor(s.id, date) : [];
-  const sessText = sessList.length ? formatSessionsSummary(sessList) : (rec && rec.session ? rec.session : '');
+  const sessList = dailySessionsFor(s.id, date);
+  const sessText = (done && norm==='Recited') ? (sessList.length ? formatSessionsSummary(sessList) : (rec && rec.session ? rec.session : '')) : '';
   const timeText = (rec && rec.reportedTime) ? fmtTimeDisplay(rec.reportedTime) : '';
+  const noteText = dayNoteText(rec, sessList);
 
   let subParts = [esc(s.batch||'—')];
   if(pickingTime){
@@ -2455,6 +2469,7 @@ function renderTodayRow(s, date){
     '<div class="row-main">'+
       '<div class="row-title">'+esc(s.name)+'</div>'+
       '<div class="row-sub">'+subParts.join(' · ')+'</div>'+
+      (!pickingTime && noteText ? '<div class="row-sub" style="margin-top:3px;color:var(--ink);">Note: '+esc(noteText)+'</div>' : '')+
     '</div>'+
     '<div class="row-end">'+rightEl+'</div>'+
   '</div>';
@@ -2695,10 +2710,12 @@ function renderCalendarReport(){
     const rec = byId(APP.dailyRecords, s.id+'_'+date);
     const sessList = dailySessionsFor(s.id, date);
     const tal = APP.tallies.filter(x=>x.studentId===s.id && x.date===date).reduce(function(sum,t){ return sum+(Number(t.count)||0); },0);
+    const timeText = (rec && rec.reportedTime) ? fmtTimeDisplay(rec.reportedTime) : '';
+    const noteText = dayNoteText(rec, sessList);
     let subTxt = 'No record';
     if(rec){
       const norm = normStatus(rec.status);
-      const timeTxt = rec.reportedTime ? (' · '+fmtTimeDisplay(rec.reportedTime)) : '';
+      const timeTxt = timeText ? (' · '+timeText) : '';
       const sessTxt = sessList.length ? (' · '+formatSessionsSummary(sessList)) : (rec.session ? (' · '+rec.session) : '');
       const perfTxt = (norm==='Recited' || Number(rec.performance)>0) ? (' · '+rec.performance+'/10') : '';
       subTxt = esc(norm) + esc(timeTxt) + esc(sessTxt) + esc(perfTxt);
@@ -2710,8 +2727,13 @@ function renderCalendarReport(){
       '<div class="row-main">'+
         '<div class="row-title">'+esc(s.name)+'</div>'+
         '<div class="row-sub">'+subTxt+'</div>'+
+        (noteText ? '<div class="row-sub" style="margin-top:3px;color:var(--ink);">Note: '+esc(noteText)+'</div>' : '')+
       '</div>'+
-      '<div class="row-end">'+ (tal>0? '<span class="badge tallies">'+tal+' tallies</span>' : '') +'</div>'+
+      '<div class="row-end">'+
+        (rec ? statusBadge(rec.status) : '<span class="badge pending">Unrecorded</span>')+
+        (timeText ? '<div class="att-time-tag">'+esc(timeText)+'</div>' : '')+
+        (tal>0? '<div style="margin-top:4px;"><span class="badge tallies">'+tal+' tallies</span></div>' : '')+
+      '</div>'+
     '</div>';
   }).join('');
 
@@ -2736,7 +2758,7 @@ function openDayReportModal(studentId, date){
     return '<div class="session-item">'+
       '<div class="n">'+se.sessionNo+'</div>'+
       '<div class="info"><div class="t">'+esc(sessionTypeLabel(se.type))+' · Juz '+esc(se.juz||'—')+'</div>'+
-      '<div class="d">Pg '+esc(se.fromPage)+'–'+esc(se.toPage)+' · '+esc(se.mistakes||0)+' mistakes · '+esc(se.result)+'</div></div>'+
+      '<div class="d">Pg '+esc(se.fromPage)+'–'+esc(se.toPage)+' · '+esc(se.mistakes||0)+' mistakes · '+esc(se.result)+(se.remarks?(' · Note: '+esc(se.remarks)):'')+'</div></div>'+
     '</div>';
   }).join('') : '<div class="subtle" style="margin-bottom:10px;">No sessions recorded.</div>';
 
@@ -2754,13 +2776,13 @@ function openDayReportModal(studentId, date){
       '<button class="modal-close" onclick="requestCloseModal()">'+iconSvg('close')+'</button>'+
     '</div>'+
     (rec? (
-      '<div class="kv"><span class="k">Status</span><span class="v">'+esc(normStatus(rec.status))+'</span></div>'+
-      (rec.reportedTime ? '<div class="kv"><span class="k">Reported Time</span><span class="v">'+esc(fmtTimeDisplay(rec.reportedTime))+'</span></div>' : '')+
+      '<div class="kv"><span class="k">Status</span><span class="v">'+statusBadge(rec.status)+'</span></div>'+
+      '<div class="kv"><span class="k">Time</span><span class="v">'+(rec.reportedTime?esc(fmtTimeDisplay(rec.reportedTime)):'—')+'</span></div>'+
       (rec.juz ? ('<div class="kv"><span class="k">Juz</span><span class="v">Juz '+esc(rec.juz)+'</span></div>' +
                   '<div class="kv"><span class="k">Pages</span><span class="v">'+(rec.fromPage&&rec.toPage?('Pg '+esc(rec.fromPage)+'–'+esc(rec.toPage)):(rec.toPage?('Pg '+esc(rec.toPage)):'—'))+' (of 20)</span></div>')
                : (rec.session ? '<div class="kv"><span class="k">Session</span><span class="v">'+esc(rec.session)+'</span></div>' : ''))+
       '<div class="kv"><span class="k">Performance Score</span><span class="v">'+esc(rec.performance)+'/10</span></div>'+
-      '<div class="kv"><span class="k">Remarks</span><span class="v" style="font-weight:500;text-align:right;max-width:60%;">'+(rec.remarks? esc(rec.remarks) : '—')+'</span></div>'
+      '<div class="kv"><span class="k">Note of the Day</span><span class="v" style="font-weight:500;text-align:right;max-width:60%;">'+(rec.remarks? esc(rec.remarks) : '—')+'</span></div>'
     ) : '<div class="banner">No daily record was entered for this student on this date.</div>')+
     '<div class="divider"></div>'+
     '<div class="section-title small">Recitation Sessions</div>'+
@@ -2818,9 +2840,14 @@ function renderStudentReport(){
   '</div>'+
   (APP.reportMode==='range' ?
     '<div class="card" style="margin-bottom:14px;padding:12px;">'+
-      '<div class="field-row" style="margin-bottom:0;gap:8px;">'+
+      '<div class="field-row" style="margin-bottom:8px;gap:8px;">'+
         '<div class="field" style="flex:1;margin:0;"><label style="font-size:11.5px;font-weight:700;">From Date</label><input type="date" id="rep-from" value="'+esc(APP.reportFromDate)+'" onchange="APP.reportFromDate=this.value;if(APP.reportToDate)applyRange(\'student\');"></div>'+
         '<div class="field" style="flex:1;margin:0;"><label style="font-size:11.5px;font-weight:700;">To Date</label><input type="date" id="rep-to" value="'+esc(APP.reportToDate)+'" onchange="APP.reportToDate=this.value;applyRange(\'student\');"></div>'+
+      '</div>'+
+      '<div style="display:flex;gap:6px;flex-wrap:wrap;">'+
+        '<button type="button" class="btn small outline" onclick="setQuickRange(\'student\',1)">Today</button>'+
+        '<button type="button" class="btn small outline" onclick="setQuickRange(\'student\',\'thisMonth\')">This Month</button>'+
+        '<button type="button" class="btn small outline" onclick="setQuickRange(\'student\',\'lastMonth\')">Last Month</button>'+
       '</div>'+
     '</div>' :
    APP.reportMode==='monthly' ?
@@ -2887,6 +2914,7 @@ function studentStatBlock(s, stats, periodLabel, periodFilterFn, hideWho, rangeF
     const dTallies = tlyMap[d] || [];
 
     let statusDisplay = '';
+    let timeDisplay = '-';
     let juzDisplay = '-';
     let fromPgDisplay = '-';
     let toPgDisplay = '-';
@@ -2896,7 +2924,8 @@ function studentStatBlock(s, stats, periodLabel, periodFilterFn, hideWho, rangeF
     if(dr){
       recordedDays++;
       const norm = normStatus(dr.status);
-      statusDisplay = statusBadge(dr.status) + (dr.reportedTime ? '<div class="subtle" style="font-size:10px;margin-top:2px;">'+esc(fmtTimeDisplay(dr.reportedTime))+'</div>' : '');
+      statusDisplay = statusBadge(dr.status);
+      timeDisplay = dr.reportedTime ? esc(fmtTimeDisplay(dr.reportedTime)) : '-';
       if(norm === 'Recited') recitedDays++;
       statusCounts[norm] = (statusCounts[norm] || 0) + 1;
 
@@ -2929,8 +2958,9 @@ function studentStatBlock(s, stats, periodLabel, periodFilterFn, hideWho, rangeF
       } else if(dr.score !== undefined && dr.score !== null && dr.score !== '') {
         scoreDisplay = '<b>' + dr.score + '</b>';
       }
-      if(dr.remarks){
-        remarksDisplay = esc(dr.remarks);
+      const nTxt = dayNoteText(dr, dSess);
+      if(nTxt){
+        remarksDisplay = esc(nTxt);
       }
     } else {
       unrecordedDays++;
@@ -2940,6 +2970,8 @@ function studentStatBlock(s, stats, periodLabel, periodFilterFn, hideWho, rangeF
         fromPgDisplay = dSess.map(function(s){ return s.fromPage || '-'; }).join(', ');
         toPgDisplay = dSess.map(function(s){ return s.toPage || '-'; }).join(', ');
       }
+      const nTxt = dayNoteText(null, dSess);
+      if(nTxt) remarksDisplay = esc(nTxt);
     }
 
     let newLearnStr = '-';
@@ -2971,13 +3003,14 @@ function studentStatBlock(s, stats, periodLabel, periodFilterFn, hideWho, rangeF
 
     dateRows += '<tr>' +
       '<td style="white-space:nowrap;"><b>' + fmtDateDisplay(d) + '</b><div class="subtle" style="font-size:10.5px;">' + dayOfWeekName(d) + '</div></td>' +
+      '<td style="white-space:nowrap;">' + timeDisplay + '</td>' +
       '<td>' + statusDisplay + '</td>' +
       '<td><b>' + juzDisplay + '</b></td>' +
       '<td style="text-align:center;">' + fromPgDisplay + '</td>' +
       '<td style="text-align:center;">' + toPgDisplay + '</td>' +
       '<td>' + scoreDisplay + '</td>' +
       '<td>' + extraBadges + '</td>' +
-      '<td style="max-width:140px;font-size:11px;color:var(--ink-soft);">' + remarksDisplay + '</td>' +
+      '<td style="max-width:160px;white-space:normal;font-size:11px;color:var(--ink-soft);">' + remarksDisplay + '</td>' +
     '</tr>';
   });
 
@@ -3033,19 +3066,37 @@ function studentStatBlock(s, stats, periodLabel, periodFilterFn, hideWho, rangeF
     '</div>'+
     '<div class="table-scroll" style="max-height:480px;overflow-y:auto;border:1px solid var(--border);border-radius:8px;">'+
       '<table>'+
-        '<thead><tr><th>Date</th><th>Status</th><th>Juz</th><th>From Pg</th><th>To Pg</th><th>Performance Score</th><th>Stars/Tallies</th><th>Remarks</th></tr></thead>'+
-        '<tbody>'+(dateRows || '<tr><td colspan="8" style="text-align:center;color:var(--ink-faint);">No working days recorded in this period (Holidays / No entries)</td></tr>')+'</tbody>'+
+        '<thead><tr><th>Date</th><th>Time</th><th>Status</th><th>Juz</th><th>From Pg</th><th>To Pg</th><th>Performance Score</th><th>Stars/Tallies</th><th>Note</th></tr></thead>'+
+        '<tbody>'+(dateRows || '<tr><td colspan="9" style="text-align:center;color:var(--ink-faint);">No working days recorded in this period (Holidays / No entries)</td></tr>')+'</tbody>'+
       '</table>'+
     '</div>'+
   '</div>';
 }
 
 function monthlyRemarks(studentId, ym){
-  const recs = APP.dailyRecords.filter(function(r){ return r.studentId===studentId && r.date.indexOf(ym)===0 && r.remarks; })
-    .sort(function(a,b){ return a.date<b.date?-1:1; });
-  if(!recs.length) return '';
-  return '<div class="card"><div class="section-title small">Remarks this month</div><div class="list">'+
-    recs.map(function(r){ return '<div class="kv"><span class="k">'+fmtDateDisplay(r.date)+'</span><span class="v" style="font-weight:500;text-align:right;max-width:60%;">'+esc(r.remarks)+'</span></div>'; }).join('')+
+  const recs = APP.dailyRecords.filter(function(r){ return r.studentId===studentId && r.date.indexOf(ym)===0; });
+  const sessByDate = {};
+  APP.sessions.forEach(function(ss){
+    if(ss.studentId===studentId && (ss.date||'').indexOf(ym)===0 && ss.remarks){
+      if(!sessByDate[ss.date]) sessByDate[ss.date] = [];
+      sessByDate[ss.date].push(ss);
+    }
+  });
+  const dateSet = {};
+  recs.forEach(function(r){ dateSet[r.date] = r; });
+  Object.keys(sessByDate).forEach(function(d){ if(!dateSet[d]) dateSet[d] = null; });
+  const items = Object.keys(dateSet).sort().map(function(d){
+    const r = dateSet[d];
+    const sList = sessByDate[d] || [];
+    const note = dayNoteText(r, sList);
+    if(!note) return null;
+    const stTxt = r ? normStatus(r.status) : 'Session';
+    const tTxt = (r && r.reportedTime) ? (' · '+fmtTimeDisplay(r.reportedTime)) : '';
+    return { date:d, left:fmtDateDisplay(d)+' · '+esc(stTxt)+esc(tTxt), note:note };
+  }).filter(Boolean);
+  if(!items.length) return '';
+  return '<div class="card"><div class="section-title small">Notes &amp; Remarks this month</div><div class="list">'+
+    items.map(function(it){ return '<div class="kv"><span class="k">'+it.left+'</span><span class="v" style="font-weight:500;text-align:right;max-width:58%;">'+esc(it.note)+'</span></div>'; }).join('')+
   '</div></div>';
 }
 
@@ -3098,12 +3149,14 @@ function renderOverviewReport(){
   let filterFn = null;
   let periodLabel = '';
   let periodDays = 1;
+  let singleDayDate = '';
   if(APP.overviewMode==='range'){
     const from = APP.overviewFromDate || currentMonthStartStr();
     const to = APP.overviewToDate || todayStr();
     filterFn = filterRange(from, to);
     periodLabel = fmtRangeDisplay(from, to);
     periodDays = getWorkingDatesInRange(from, to).length;
+    if(from === to) singleDayDate = from;
   } else if(APP.overviewMode==='yearly'){
     filterFn = filterYear(APP.overviewYear);
     periodLabel = 'Year ' + APP.overviewYear;
@@ -3117,12 +3170,23 @@ function renderOverviewReport(){
     periodDays = getWorkingDatesInRange(ym+'-01', ym+'-'+String(lastDay).padStart(2,'0')).length;
   }
 
+  const showDayCols = !!singleDayDate;
   const rows = list.map(function(s){
     const st = computeStats(s.id, filterFn);
     const recCount = st.statusCounts['Recited'] || 0;
+    let dayColsHtml = '';
+    if(showDayCols){
+      const rec = byId(APP.dailyRecords, s.id+'_'+singleDayDate);
+      const sessList = dailySessionsFor(s.id, singleDayDate);
+      const tStr = (rec && rec.reportedTime) ? esc(fmtTimeDisplay(rec.reportedTime)) : '-';
+      const stBadge = rec ? statusBadge(rec.status) : '<span class="badge st-unrecorded">Unrecorded</span>';
+      const nStr = dayNoteText(rec, sessList);
+      dayColsHtml = '<td style="white-space:nowrap;">'+tStr+'</td><td>'+stBadge+'</td><td style="max-width:150px;white-space:normal;font-size:11px;color:var(--ink-soft);">'+(nStr?esc(nStr):'-')+'</td>';
+    }
     return '<tr onclick="APP.reportsTab=\'student\';APP.reportStudentId=\''+s.id+'\';APP.reportMode=APP.overviewMode;APP.reportFromDate=APP.overviewFromDate;APP.reportToDate=APP.overviewToDate;APP.reportMonth=APP.overviewMonth;APP.reportYear=APP.overviewYear;render();" style="cursor:pointer;" title="Click to view detailed date report for '+esc(s.name)+'">'+
       '<td><b>'+esc(s.name)+'</b></td>'+
       '<td>'+esc(s.batch||'-')+'</td>'+
+      dayColsHtml+
       '<td><b>'+st.points+'</b>'+(st.perfStars ? ' <span class="subtle" style="font-size:11px;">('+st.perfStars+'★)</span>' : '')+'</td>'+
       '<td>'+st.manualStars+'</td>'+
       '<td>'+st.talliesRemaining+' / '+st.talliesGiven+'</td>'+
@@ -3138,9 +3202,14 @@ function renderOverviewReport(){
   '</div>'+
   (APP.overviewMode==='range' ?
     '<div class="card" style="margin-bottom:14px;padding:12px;">'+
-      '<div class="field-row" style="margin-bottom:0;gap:8px;">'+
+      '<div class="field-row" style="margin-bottom:8px;gap:8px;">'+
         '<div class="field" style="flex:1;margin:0;"><label style="font-size:11.5px;font-weight:700;">From Date</label><input type="date" id="ov-from" value="'+esc(APP.overviewFromDate)+'" onchange="APP.overviewFromDate=this.value;if(APP.overviewToDate)applyRange(\'overview\');"></div>'+
         '<div class="field" style="flex:1;margin:0;"><label style="font-size:11.5px;font-weight:700;">To Date</label><input type="date" id="ov-to" value="'+esc(APP.overviewToDate)+'" onchange="APP.overviewToDate=this.value;applyRange(\'overview\');"></div>'+
+      '</div>'+
+      '<div style="display:flex;gap:6px;flex-wrap:wrap;">'+
+        '<button type="button" class="btn small outline" onclick="setQuickRange(\'overview\',1)">Today</button>'+
+        '<button type="button" class="btn small outline" onclick="setQuickRange(\'overview\',\'thisMonth\')">This Month</button>'+
+        '<button type="button" class="btn small outline" onclick="setQuickRange(\'overview\',\'lastMonth\')">Last Month</button>'+
       '</div>'+
     '</div>' :
    APP.overviewMode==='monthly' ?
@@ -3157,8 +3226,8 @@ function renderOverviewReport(){
   '</div>'+
 '<div class="subtle" style="margin-bottom:8px;">'+list.length+' students in '+periodLabel+' ('+periodDays+' working days)  \u00B7  Click any student row to view full daily details</div>'+
   '<div class="table-scroll"><table>'+
-    '<thead><tr><th>Student</th><th>Class</th><th>Performance Score</th><th>Manual Stars</th><th>Remaining / Total Tallies</th><th>Attendance</th></tr></thead>'+
-    '<tbody>'+(rows || '<tr><td colspan="6" style="text-align:center;color:var(--ink-faint);">No students found</td></tr>')+'</tbody>'+
+    '<thead><tr><th>Student</th><th>Class</th>'+(showDayCols?'<th>Time</th><th>Status</th><th>Note</th>':'')+'<th>Performance Score</th><th>Manual Stars</th><th>Remaining / Total Tallies</th><th>Attendance</th></tr></thead>'+
+    '<tbody>'+(rows || '<tr><td colspan="'+(showDayCols?9:6)+'" style="text-align:center;color:var(--ink-faint);">No students found</td></tr>')+'</tbody>'+
   '</table></div>';
 }
 /* ============================= REQUESTS (admin) ============================= */
@@ -3621,6 +3690,9 @@ function renderParentDashboard(){
       (s.hifzCompleted?'<div class="kv"><span class="k">Status</span><span class="v">Hifz complete</span></div>':'');
   }
 
+  const todayTimeTxt = (todayRec && todayRec.reportedTime) ? (' · '+fmtTimeDisplay(todayRec.reportedTime)) : '';
+  const todaySess = dailySessionsFor(sid, today);
+  const todayNoteTxt = dayNoteText(todayRec, todaySess);
   return ''+
   dashGreeting()+
   '<div style="background:var(--primary);border-radius:var(--radius-m);padding:16px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:flex-start;gap:10px;">'+
@@ -3631,7 +3703,7 @@ function renderParentDashboard(){
   '<div class="grid-2" style="margin-bottom:14px;">'+
     '<div class="stat-card"><div class="stat-num num" style="font-size:20px;">'+stats.starsRemaining+'</div><div class="stat-label">Stars Remaining ('+stats.totalStars+' Earned)</div></div>'+
     '<div class="stat-card"><div class="stat-num num" style="font-size:20px;">'+stats.talliesRemaining+'</div><div class="stat-label">Active Tallies ('+stats.talliesCancelled+' Cancelled)</div></div>'+
-    '<div class="stat-card today-hl" style="grid-column:1/3;"><div class="stat-num num'+(todayRec && normStatus(todayRec.status)==='Recited' ? ' st-recited' : '')+'" style="font-size:18px;">'+(todayRec? esc(normStatus(todayRec.status)) : 'Pending')+'</div><div class="stat-label"><b>Today</b> · '+fmtDateDisplay(today)+'</div></div>'+
+    '<div class="stat-card today-hl" style="grid-column:1/3;"><div class="stat-num num'+(todayRec && normStatus(todayRec.status)==='Recited' ? ' st-recited' : '')+'" style="font-size:18px;">'+(todayRec? esc(normStatus(todayRec.status)) : 'Pending')+(todayTimeTxt?' <span style="font-size:13px;font-weight:600;color:var(--ink-soft);">'+esc(todayTimeTxt)+'</span>':'')+'</div><div class="stat-label"><b>Today</b> · '+fmtDateDisplay(today)+'</div>'+(todayNoteTxt?'<div class="subtle" style="margin-top:6px;font-size:12px;color:var(--ink);">Note: '+esc(todayNoteTxt)+'</div>':'')+'</div>'+
   '</div>'+
   '<div class="card" style="margin-bottom:14px;">'+
     '<div class="section-title small">Quran Progress Tracking</div>'+
@@ -3668,10 +3740,12 @@ function renderParentRecitations(){
   });
   const rows = sessions.map(function(se){
     const isT = se.date===todayStr();
+    const rec = byId(APP.dailyRecords, sid+'_'+se.date);
+    const tTxt = (rec && rec.reportedTime) ? (' · '+fmtTimeDisplay(rec.reportedTime)) : '';
     return '<div class="session-item'+(isT?' today-hl':'')+'">'+
       '<div class="n">'+se.sessionNo+'</div>'+
-      '<div class="info"><div class="t">'+esc(sessionTypeLabel(se.type))+' · Juz '+esc(se.juz||'—')+' · '+(isT?'<b>'+fmtDateDisplay(se.date)+'</b><span class="today-tag">Today</span>':fmtDateDisplay(se.date))+'</div>'+
-      '<div class="d">Pg '+esc(se.fromPage)+'–'+esc(se.toPage)+' · '+esc(se.mistakes||0)+' mistakes · '+esc(se.result)+'</div></div>'+
+      '<div class="info"><div class="t">'+esc(sessionTypeLabel(se.type))+' · Juz '+esc(se.juz||'—')+' · '+(isT?'<b>'+fmtDateDisplay(se.date)+'</b><span class="today-tag">Today</span>':fmtDateDisplay(se.date))+esc(tTxt)+'</div>'+
+      '<div class="d">Pg '+esc(se.fromPage)+'–'+esc(se.toPage)+' · '+esc(se.mistakes||0)+' mistakes · '+esc(se.result)+(se.remarks?(' · Note: '+esc(se.remarks)):'')+'</div></div>'+
     '</div>';
   }).join('');
   return ''+
@@ -4039,12 +4113,13 @@ function shareReportWhatsApp(){
   if(APP.reportsTab==='student'){
     const s = byId(APP.students, APP.reportStudentId);
     if(!s || s.active === false){ toast('Please select an active student'); return; }
-    let period = '', filterFn = null;
+    let period = '', filterFn = null, singleDate = '';
     if(APP.reportMode==='range'){
       const from = APP.reportFromDate || currentMonthStartStr();
       const to = APP.reportToDate || todayStr();
       period = fmtRangeDisplay(from, to);
       filterFn = filterRange(from, to);
+      if(from === to) singleDate = from;
     } else if(APP.reportMode==='yearly'){
       period = 'Year ' + APP.reportYear;
       filterFn = filterYear(APP.reportYear);
@@ -4054,6 +4129,14 @@ function shareReportWhatsApp(){
     }
     const stats = computeStats(s.id, filterFn);
     const currentJuzStr = lastRecordedSessionDisplay(s.id);
+    let dayDetailWa = '';
+    if(singleDate){
+      const dRec = byId(APP.dailyRecords, s.id+'_'+singleDate);
+      const dSess = dailySessionsFor(s.id, singleDate);
+      const dNote = dayNoteText(dRec, dSess);
+      dayDetailWa = (dRec ? ('📌 *Status:* ' + normStatus(dRec.status) + '\n' + (dRec.reportedTime ? '🕒 *Time:* ' + fmtTimeDisplay(dRec.reportedTime) + '\n' : '')) : '📌 *Status:* Unrecorded\n') +
+                    (dNote ? ('📝 *Note:* ' + dNote + '\n') : '');
+    }
 
     text = '📖 *Illuminated Hearts - Student Report*\n' +
            '━━━━━━━━━━━━━━━━━━━━\n' +
@@ -4062,6 +4145,7 @@ function shareReportWhatsApp(){
            '📖 *Starting Juz:* Juz ' + (s.currentJuz || s.startingJuz || '—') + '\n' +
            '📍 *Current Juz:* ' + currentJuzStr + '\n' +
            '📅 *Period:* ' + period + '\n' +
+           dayDetailWa +
            '━━━━━━━━━━━━━━━━━━━━\n' +
            '📊 *Score:* ' + stats.points + ' pts\n' +
            '⭐ *Score Stars:* ' + stats.perfStars + '\n' +
@@ -4177,8 +4261,8 @@ function exportStudentCsv(){
     ['Tallies Remaining', stats.talliesRemaining],
     ['Days Recorded', stats.dailyRecordsCount + ' of ' + dates.length + ' working days'],
     ['',''],
-    ['--- DAILY STATUS BREAKDOWN ---','','','','','','',''],
-    ['Date','Day','Status','Juz','From Pg','To Pg','Performance Score','Remarks']
+    ['--- DAILY STATUS BREAKDOWN ---','','','','','','','',''],
+    ['Date','Day','Time','Status','Juz','From Pg','To Pg','Performance Score','Note']
   ];
   dates.forEach(function(d){
     const rec = byId(APP.dailyRecords, s.id+'_'+d);
@@ -4204,28 +4288,32 @@ function exportStudentCsv(){
       recFrom = sess.map(function(x){ return x.fromPage || '-'; }).join(', ');
       recTo = sess.map(function(x){ return x.toPage || '-'; }).join(', ');
     }
-    const statusCsv = rec ? (normStatus(rec.status) + (rec.reportedTime ? ' (' + fmtTimeDisplay(rec.reportedTime) + ')' : '')) : 'Unrecorded';
+    const timeCsv = (rec && rec.reportedTime) ? fmtTimeDisplay(rec.reportedTime) : '-';
+    const statusCsv = rec ? normStatus(rec.status) : 'Unrecorded';
+    const noteCsv = dayNoteText(rec, sess);
     rows.push([
       d,
       dayOfWeekName(d),
+      timeCsv,
       statusCsv,
       recJuz,
       recFrom,
       recTo,
       rec ? rec.performance : 0,
-      (rec && rec.remarks) ? rec.remarks : ''
+      noteCsv
     ]);
   });
   downloadCsv(s.name.replace(/\s+/g,'_')+'_'+period+'.csv', rows);
 }
 function exportOverviewCsv(){
-  let period = '', filterFn = null, periodDays = 1;
+  let period = '', filterFn = null, periodDays = 1, singleDayDate = '';
   if(APP.overviewMode==='range'){
     const from = APP.overviewFromDate || currentMonthStartStr();
     const to = APP.overviewToDate || todayStr();
     period = from + '_to_' + to;
     filterFn = filterRange(from, to);
     periodDays = getWorkingDatesInRange(from, to).length;
+    if(from === to) singleDayDate = from;
   } else if(APP.overviewMode==='yearly'){
     period = APP.overviewYear;
     filterFn = filterYear(APP.overviewYear);
@@ -4238,18 +4326,38 @@ function exportOverviewCsv(){
     periodDays = getWorkingDatesInRange(period+'-01', period+'-'+String(lastDay).padStart(2,'0')).length;
   }
   const list = filteredOverviewStudents();
-  const rows = [['Student','Class','Performance Score','Stars Earned','Tallies','Days Recited','Days']];
+  const header = singleDayDate
+    ? ['Student','Class','Time','Status','Note','Performance Score','Stars Earned','Tallies','Days Recited','Days']
+    : ['Student','Class','Performance Score','Stars Earned','Tallies','Days Recited','Days'];
+  const rows = [header];
   list.forEach(function(s){
     const st = computeStats(s.id, filterFn);
-    rows.push([
-      s.name,
-      s.batch||'',
-      st.points,
-      st.totalStars,
-      st.talliesGiven,
-                  st.statusCounts['Recited']||0,
-      periodDays
-    ]);
+    if(singleDayDate){
+      const rec = byId(APP.dailyRecords, s.id+'_'+singleDayDate);
+      const sessList = dailySessionsFor(s.id, singleDayDate);
+      rows.push([
+        s.name,
+        s.batch||'',
+        (rec && rec.reportedTime) ? fmtTimeDisplay(rec.reportedTime) : '-',
+        rec ? normStatus(rec.status) : 'Unrecorded',
+        dayNoteText(rec, sessList),
+        st.points,
+        st.totalStars,
+        st.talliesGiven,
+        st.statusCounts['Recited']||0,
+        periodDays
+      ]);
+    } else {
+      rows.push([
+        s.name,
+        s.batch||'',
+        st.points,
+        st.totalStars,
+        st.talliesGiven,
+        st.statusCounts['Recited']||0,
+        periodDays
+      ]);
+    }
   });
   downloadCsv('Academy_Overview_Report_'+period+'.csv', rows);
 }
@@ -4537,10 +4645,12 @@ function studentProfileDetailHtml(studentId, isAdmin){
     '<div class="section-title small">Recent Daily Records ('+fmtMonthDisplay(profMonth)+')</div>'+
     (drHist.length? '<div class="list">'+ drHist.map(function(r){
       const isT = r.date===todayStr(), stN = normStatus(r.status), isRec = stN==='Recited';
-      const sessList = isRec ? dailySessionsFor(studentId, r.date) : [];
-      const sessTxt = sessList.length ? formatSessionsSummary(sessList) : (r.session || '');
-      const rightVal = (isRec || Number(r.performance)>0) ? (r.performance+'/10') : (r.reportedTime ? esc(fmtTimeDisplay(r.reportedTime)) : esc(stN));
-      return '<div class="kv'+(isT?' today-hl':'')+'"><span class="k">'+(isT?'<b>'+fmtDateDisplay(r.date)+'</b><span class="today-tag">Today</span>':fmtDateDisplay(r.date))+' — '+(isRec?'<span class="st-recited">Recited</span>':esc(stN))+(sessTxt?' ('+esc(sessTxt)+')':'')+(isRec && r.reportedTime ? ' · '+esc(fmtTimeDisplay(r.reportedTime)) : '')+'</span><span class="v">'+rightVal+'</span></div>';
+      const sessList = dailySessionsFor(studentId, r.date);
+      const sessTxt = isRec ? (sessList.length ? formatSessionsSummary(sessList) : (r.session || '')) : '';
+      const timeTxt = r.reportedTime ? fmtTimeDisplay(r.reportedTime) : '';
+      const noteTxt = dayNoteText(r, sessList);
+      const rightVal = (isRec || Number(r.performance)>0) ? (r.performance+'/10') : (timeTxt ? esc(timeTxt) : esc(stN));
+      return '<div class="kv'+(isT?' today-hl':'')+'"><span class="k">'+(isT?'<b>'+fmtDateDisplay(r.date)+'</b><span class="today-tag">Today</span>':fmtDateDisplay(r.date))+' — '+(isRec?'<span class="st-recited">Recited</span>':esc(stN))+(timeTxt && (isRec || Number(r.performance)>0) ? ' · '+esc(timeTxt) : '')+(sessTxt?' ('+esc(sessTxt)+')':'')+(noteTxt?'<div class="subtle" style="font-size:11px;margin-top:2px;color:var(--ink-soft);">Note: '+esc(noteTxt)+'</div>':'')+'</span><span class="v">'+rightVal+'</span></div>';
     }).join('') +'</div>' : '<div class="subtle">No daily records for '+fmtMonthDisplay(profMonth)+'.</div>')+
     '<div class="divider"></div>'+
     '<div class="section-title small">Recent Stars ('+fmtMonthDisplay(profMonth)+')</div>'+
