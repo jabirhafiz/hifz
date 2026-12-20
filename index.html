@@ -293,22 +293,6 @@
   }
   .avatar{width:42px;height:42px;border-radius:50%;background:var(--primary-tint);color:var(--primary-darker);
     display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px;flex:none;font-family:'Plus Jakarta Sans',system-ui,sans-serif;}
-  .avatar-att{cursor:pointer;transition:transform 0.12s ease, box-shadow 0.12s ease;}
-  .avatar-att:hover{box-shadow:0 0 0 2px var(--primary);}
-  .avatar-att:active{transform:scale(0.93);}
-  .att-time-pill{
-    display:inline-flex;align-items:center;gap:5px;height:40px;padding:0 13px;border-radius:999px;
-    background:var(--primary);color:#fff;border:none;font-weight:700;font-size:12.5px;cursor:pointer;
-    white-space:nowrap;flex:none;box-shadow:0 3px 10px rgba(218,90,71,0.28);
-  }
-  .att-time-pill:active{transform:scale(0.96);background:var(--primary-dark);}
-  .att-time-pill svg{width:14px;height:14px;flex:none;}
-  .att-cancel-btn{
-    width:30px;height:30px;border-radius:50%;background:var(--surface-alt);border:1px solid var(--border);
-    color:var(--ink-soft);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;padding:0;
-  }
-  .att-cancel-btn svg{width:13px;height:13px;}
-  .att-time-tag{font-size:11px;color:var(--ink-soft);font-weight:600;margin-top:4px;font-variant-numeric:tabular-nums;}
   .dstat.clickable{cursor:pointer;transition:transform 0.1s ease;}
   .dstat.clickable:active{transform:scale(0.98);}
   .status-pick-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px;}
@@ -559,7 +543,6 @@ const APP = {
   studentActiveTab:'active',
   todayDate: todayStr(),
   todayFilter:'all',
-  attTimePicks:(function(){ try{ const r=localStorage.getItem('hifz_att_picks'); return r?JSON.parse(r):{}; }catch(e){ return {}; } })(),
   reportsTab:'student',
   calendarDate: todayStr(),
   reportStudentId:'',
@@ -789,23 +772,6 @@ function fmtMonthDisplay(ym){
   const parts = ym.split('-');
   const months=['January','February','March','April','May','June','July','August','September','October','November','December'];
   return months[Number(parts[1])-1]+' '+parts[0];
-}
-function currentTime24(){
-  const d = new Date();
-  return String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0');
-}
-function fmtTimeDisplay(t){
-  if(!t) return '';
-  const s = String(t).trim();
-  if(!s) return '';
-  const m = /^(\d{1,2}):(\d{2})(?::\d{2})?$/.exec(s);
-  if(!m) return s;
-  let hh = parseInt(m[1], 10);
-  const mm = m[2];
-  const ampm = hh >= 12 ? 'PM' : 'AM';
-  hh = hh % 12;
-  if(hh === 0) hh = 12;
-  return hh + ':' + mm + ' ' + ampm;
 }
 function dailySessionsFor(studentId, date){
   return APP.sessions.filter(function(x){ return x.studentId===studentId && x.date===date; })
@@ -1674,7 +1640,7 @@ async function removeStudent(id){
   await dbc('students').doc(id).delete();
 }
 
-async function saveDailyRecord(studentId, date, performance, status, remarks, session, juz, fromPage, toPage, reportedTime){
+async function saveDailyRecord(studentId, date, performance, status, remarks, session, juz, fromPage, toPage){
   const id = studentId+'_'+date;
   const prevRec = byId(APP.dailyRecords, id);
   // createdAt = when the record was FIRST added; editing never changes it (Today's Record ordering relies on it)
@@ -1683,7 +1649,6 @@ async function saveDailyRecord(studentId, date, performance, status, remarks, se
   const juzVal = (juz === null) ? '' : ((juz !== undefined && juz !== '') ? Number(juz) : (prevRec && prevRec.juz ? prevRec.juz : ''));
   const fromVal = (fromPage === null) ? '' : ((fromPage !== undefined && fromPage !== '') ? Number(fromPage) : (prevRec && prevRec.fromPage ? prevRec.fromPage : ''));
   const toVal = (toPage === null) ? '' : ((toPage !== undefined && toPage !== '') ? Number(toPage) : (prevRec && prevRec.toPage ? prevRec.toPage : ''));
-  const repTimeVal = (reportedTime !== undefined) ? (reportedTime ? String(reportedTime).trim() : '') : (prevRec && prevRec.reportedTime ? prevRec.reportedTime : '');
 
   const payload = {
     studentId: studentId, date: date,
@@ -1693,7 +1658,6 @@ async function saveDailyRecord(studentId, date, performance, status, remarks, se
     juz: juzVal,
     fromPage: fromVal,
     toPage: toVal,
-    reportedTime: repTimeVal,
     createdAt: createdAt,
     updatedAt: Date.now()
   };
@@ -1701,7 +1665,6 @@ async function saveDailyRecord(studentId, date, performance, status, remarks, se
   const exIdx = APP.dailyRecords.findIndex(function(r){ return r.id === id; });
   if(exIdx !== -1) APP.dailyRecords[exIdx] = optimisticRec;
   else APP.dailyRecords.push(optimisticRec);
-  clearAttPick(studentId, date);
   render();
 
   try {
@@ -2388,91 +2351,32 @@ function renderStudentsView(){
 }
 
 /* ============================= TODAY ============================= */
-function saveAttPicks(){
-  try{ localStorage.setItem('hifz_att_picks', JSON.stringify(APP.attTimePicks||{})); }catch(e){}
-}
-function getAttPick(studentId, date){
-  return (APP.attTimePicks && APP.attTimePicks[date] && APP.attTimePicks[date][studentId]) || '';
-}
-function setAttPick(studentId, date, timeVal){
-  if(!APP.attTimePicks) APP.attTimePicks = {};
-  if(!APP.attTimePicks[date]) APP.attTimePicks[date] = {};
-  APP.attTimePicks[date][studentId] = timeVal;
-  saveAttPicks();
-}
-function clearAttPick(studentId, date){
-  if(APP.attTimePicks && APP.attTimePicks[date] && APP.attTimePicks[date][studentId]){
-    delete APP.attTimePicks[date][studentId];
-    if(!Object.keys(APP.attTimePicks[date]).length) delete APP.attTimePicks[date];
-    saveAttPicks();
-  }
-}
-function tapAvatarAttendance(ev, studentId, date){
-  if(ev && ev.stopPropagation) ev.stopPropagation();
-  const rec = byId(APP.dailyRecords, studentId+'_'+date);
-  if(rec){
-    clearAttPick(studentId, date);
-    openDailyEntryModal(studentId, date);
-    return;
-  }
-  if(!getAttPick(studentId, date)){
-    setAttPick(studentId, date, currentTime24());
-  }
-  render();
-}
-function cancelAvatarAttendance(studentId, date){
-  clearAttPick(studentId, date);
-  render();
-}
-function confirmAvatarAttendance(studentId, date){
-  const t = getAttPick(studentId, date) || currentTime24();
-  clearAttPick(studentId, date);
-  const s = byId(APP.students, studentId);
-  saveDailyRecord(studentId, date, 0, 'Reported', '', undefined, undefined, undefined, undefined, t).catch(function(err){
-    console.error('Attendance save error:', err);
-  });
-  toast((s ? s.name : 'Student') + ' marked Reported at ' + fmtTimeDisplay(t));
-}
 function openTodayStudentRow(studentId, date){
   openDailyEntryModal(studentId, date);
 }
 function renderTodayRow(s, date){
   const rec = byId(APP.dailyRecords, s.id+'_'+date);
   const done = !!rec;
-  const pickedTime = !done ? getAttPick(s.id, date) : '';
-  const pickingTime = !!pickedTime;
   const norm = done ? normStatus(rec.status) : '';
   const sessList = dailySessionsFor(s.id, date);
   const sessText = (done && norm==='Recited') ? (sessList.length ? formatSessionsSummary(sessList) : (rec && rec.session ? rec.session : '')) : '';
-  const timeText = (rec && rec.reportedTime) ? fmtTimeDisplay(rec.reportedTime) : '';
   const noteText = dayNoteText(rec, sessList);
 
-  let subParts = [esc(s.batch||'—')];
-  if(pickingTime){
-    subParts = ['<span style="color:var(--primary-text);font-weight:600;">Tap time to mark Reported</span>'];
-  } else if(done){
+  const subParts = [esc(s.batch||'—')];
+  if(done){
     subParts.push(esc(norm));
-    if(timeText) subParts.push(esc(timeText));
     if(sessText) subParts.push(esc(sessText));
     if(norm==='Recited' || Number(rec.performance)>0) subParts.push(esc(rec.performance)+'/10');
   }
 
-  const leftEl = pickingTime
-    ? '<button type="button" class="att-time-pill" onclick="event.stopPropagation();confirmAvatarAttendance(\''+s.id+'\',\''+date+'\')">'+iconSvg('clock')+'<span>'+esc(fmtTimeDisplay(pickedTime))+'</span></button>'
-    : '<div class="avatar avatar-att" onclick="tapAvatarAttendance(event,\''+s.id+'\',\''+date+'\')" title="'+(done?'View status':'Tap to mark Reported time')+'">'+esc(initials(s.name))+'</div>';
-
-  const rightEl = pickingTime
-    ? '<button type="button" class="att-cancel-btn" title="Cancel" onclick="event.stopPropagation();cancelAvatarAttendance(\''+s.id+'\',\''+date+'\')">'+iconSvg('close')+'</button>'
-    : (done
-        ? statusBadge(rec.status) + (timeText ? '<div class="att-time-tag">'+esc(timeText)+'</div>' : '')
-        : '<span class="badge pending">Pending</span>');
+  const rightEl = done ? statusBadge(rec.status) : '<span class="badge pending">Pending</span>';
 
   return '<div class="row-card" onclick="openTodayStudentRow(\''+s.id+'\',\''+date+'\')">'+
-    leftEl+
+    '<div class="avatar">'+esc(initials(s.name))+'</div>'+
     '<div class="row-main">'+
       '<div class="row-title">'+esc(s.name)+'</div>'+
       '<div class="row-sub">'+subParts.join(' · ')+'</div>'+
-      (!pickingTime && noteText ? '<div class="row-sub" style="margin-top:3px;color:var(--ink);">Note: '+esc(noteText)+'</div>' : '')+
+      (noteText ? '<div class="row-sub" style="margin-top:3px;color:var(--ink);">Note: '+esc(noteText)+'</div>' : '')+
     '</div>'+
     '<div class="row-end">'+rightEl+'</div>'+
   '</div>';
@@ -2526,7 +2430,6 @@ function renderTodayView(){
   '<div class="search-wrap">'+iconSvg('search')+
     '<input id="student-search-input" type="text" placeholder="Search students" value="'+esc(APP.studentSearch)+'" oninput="APP.studentSearch=this.value;render();">'+
   '</div>'+
-  '<div class="subtle" style="margin:-4px 0 10px;font-size:11.5px;">Tap the initials circle to log attendance time as Reported. Tap a student to set status.</div>'+
   bodyHtml;
 }
 
@@ -2691,15 +2594,13 @@ function renderCalendarReport(){
     const rec = byId(APP.dailyRecords, s.id+'_'+date);
     const sessList = dailySessionsFor(s.id, date);
     const tal = APP.tallies.filter(x=>x.studentId===s.id && x.date===date).reduce(function(sum,t){ return sum+(Number(t.count)||0); },0);
-    const timeText = (rec && rec.reportedTime) ? fmtTimeDisplay(rec.reportedTime) : '';
     const noteText = dayNoteText(rec, sessList);
     let subTxt = 'No record';
     if(rec){
       const norm = normStatus(rec.status);
-      const timeTxt = timeText ? (' · '+timeText) : '';
       const sessTxt = sessList.length ? (' · '+formatSessionsSummary(sessList)) : (rec.session ? (' · '+rec.session) : '');
       const perfTxt = (norm==='Recited' || Number(rec.performance)>0) ? (' · '+rec.performance+'/10') : '';
-      subTxt = esc(norm) + esc(timeTxt) + esc(sessTxt) + esc(perfTxt);
+      subTxt = esc(norm) + esc(sessTxt) + esc(perfTxt);
     } else if(sessList.length){
       subTxt = 'Sessions: '+esc(formatSessionsSummary(sessList));
     }
@@ -2712,7 +2613,6 @@ function renderCalendarReport(){
       '</div>'+
       '<div class="row-end">'+
         (rec ? statusBadge(rec.status) : '<span class="badge pending">Unrecorded</span>')+
-        (timeText ? '<div class="att-time-tag">'+esc(timeText)+'</div>' : '')+
         (tal>0? '<div style="margin-top:4px;"><span class="badge tallies">'+tal+' tallies</span></div>' : '')+
       '</div>'+
     '</div>';
@@ -2758,7 +2658,6 @@ function openDayReportModal(studentId, date){
     '</div>'+
     (rec? (
       '<div class="kv"><span class="k">Status</span><span class="v">'+statusBadge(rec.status)+'</span></div>'+
-      '<div class="kv"><span class="k">Time</span><span class="v">'+(rec.reportedTime?esc(fmtTimeDisplay(rec.reportedTime)):'—')+'</span></div>'+
       (rec.juz ? ('<div class="kv"><span class="k">Juz</span><span class="v">Juz '+esc(rec.juz)+'</span></div>' +
                   '<div class="kv"><span class="k">Pages</span><span class="v">'+(rec.fromPage&&rec.toPage?('Pg '+esc(rec.fromPage)+'–'+esc(rec.toPage)):(rec.toPage?('Pg '+esc(rec.toPage)):'—'))+' (of 20)</span></div>')
                : (rec.session ? '<div class="kv"><span class="k">Session</span><span class="v">'+esc(rec.session)+'</span></div>' : ''))+
@@ -2895,7 +2794,6 @@ function studentStatBlock(s, stats, periodLabel, periodFilterFn, hideWho, rangeF
     const dTallies = tlyMap[d] || [];
 
     let statusDisplay = '';
-    let timeDisplay = '-';
     let juzDisplay = '-';
     let fromPgDisplay = '-';
     let toPgDisplay = '-';
@@ -2906,7 +2804,6 @@ function studentStatBlock(s, stats, periodLabel, periodFilterFn, hideWho, rangeF
       recordedDays++;
       const norm = normStatus(dr.status);
       statusDisplay = statusBadge(dr.status);
-      timeDisplay = dr.reportedTime ? esc(fmtTimeDisplay(dr.reportedTime)) : '-';
       if(norm === 'Recited') recitedDays++;
       statusCounts[norm] = (statusCounts[norm] || 0) + 1;
 
@@ -2984,7 +2881,6 @@ function studentStatBlock(s, stats, periodLabel, periodFilterFn, hideWho, rangeF
 
     dateRows += '<tr>' +
       '<td style="white-space:nowrap;"><b>' + fmtDateDisplay(d) + '</b><div class="subtle" style="font-size:10.5px;">' + dayOfWeekName(d) + '</div></td>' +
-      '<td style="white-space:nowrap;">' + timeDisplay + '</td>' +
       '<td>' + statusDisplay + '</td>' +
       '<td><b>' + juzDisplay + '</b></td>' +
       '<td style="text-align:center;">' + fromPgDisplay + '</td>' +
@@ -3048,8 +2944,8 @@ function studentStatBlock(s, stats, periodLabel, periodFilterFn, hideWho, rangeF
     '</div>'+
     '<div class="table-scroll" style="max-height:480px;overflow-y:auto;border:1px solid var(--border);border-radius:8px;">'+
       '<table>'+
-        '<thead><tr><th>Date</th><th>Time</th><th>Status</th><th>Juz</th><th>From Pg</th><th>To Pg</th><th>Performance Score</th><th>Stars/Tallies</th><th>Note</th></tr></thead>'+
-        '<tbody>'+(dateRows || '<tr><td colspan="9" style="text-align:center;color:var(--ink-faint);">No working days recorded in this period (Holidays / No entries)</td></tr>')+'</tbody>'+
+        '<thead><tr><th>Date</th><th>Status</th><th>Juz</th><th>From Pg</th><th>To Pg</th><th>Performance Score</th><th>Stars/Tallies</th><th>Note</th></tr></thead>'+
+        '<tbody>'+(dateRows || '<tr><td colspan="8" style="text-align:center;color:var(--ink-faint);">No working days recorded in this period (Holidays / No entries)</td></tr>')+'</tbody>'+
       '</table>'+
     '</div>'+
   '</div>';
@@ -3073,8 +2969,7 @@ function monthlyRemarks(studentId, ym){
     const note = dayNoteText(r, sList);
     if(!note) return null;
     const stTxt = r ? normStatus(r.status) : 'Session';
-    const tTxt = (r && r.reportedTime) ? (' · '+fmtTimeDisplay(r.reportedTime)) : '';
-    return { date:d, left:fmtDateDisplay(d)+' · '+esc(stTxt)+esc(tTxt), note:note };
+    return { date:d, left:fmtDateDisplay(d)+' · '+esc(stTxt), note:note };
   }).filter(Boolean);
   if(!items.length) return '';
   return '<div class="card"><div class="section-title small">Notes &amp; Remarks this month</div><div class="list">'+
@@ -3160,10 +3055,9 @@ function renderOverviewReport(){
     if(showDayCols){
       const rec = byId(APP.dailyRecords, s.id+'_'+singleDayDate);
       const sessList = dailySessionsFor(s.id, singleDayDate);
-      const tStr = (rec && rec.reportedTime) ? esc(fmtTimeDisplay(rec.reportedTime)) : '-';
       const stBadge = rec ? statusBadge(rec.status) : '<span class="badge st-unrecorded">Unrecorded</span>';
       const nStr = dayNoteText(rec, sessList);
-      dayColsHtml = '<td style="white-space:nowrap;">'+tStr+'</td><td>'+stBadge+'</td><td style="max-width:150px;white-space:normal;font-size:11px;color:var(--ink-soft);">'+(nStr?esc(nStr):'-')+'</td>';
+      dayColsHtml = '<td>'+stBadge+'</td><td style="max-width:150px;white-space:normal;font-size:11px;color:var(--ink-soft);">'+(nStr?esc(nStr):'-')+'</td>';
     }
     return '<tr onclick="APP.reportsTab=\'student\';APP.reportStudentId=\''+s.id+'\';APP.reportMode=APP.overviewMode;APP.reportFromDate=APP.overviewFromDate;APP.reportToDate=APP.overviewToDate;APP.reportMonth=APP.overviewMonth;APP.reportYear=APP.overviewYear;render();" style="cursor:pointer;" title="Click to view detailed date report for '+esc(s.name)+'">'+
       '<td><b>'+esc(s.name)+'</b></td>'+
@@ -3213,8 +3107,8 @@ function renderOverviewReport(){
   '</div>'+
 '<div class="subtle" style="margin-bottom:8px;">'+list.length+' students in '+periodLabel+' ('+periodDays+' working days)  \u00B7  Click any student row to view full daily details</div>'+
   '<div class="table-scroll"><table>'+
-    '<thead><tr><th>Student</th><th>Class</th>'+(showDayCols?'<th>Time</th><th>Status</th><th>Note</th>':'')+'<th>Score</th><th>Score Stars</th><th>Manual Stars</th><th>Total Stars</th><th>Remaining Stars</th><th>Manual Tallies</th><th>Total Tallies</th><th>Remaining Tallies</th><th>Days Recited</th></tr></thead>'+
-    '<tbody>'+(rows || '<tr><td colspan="'+(showDayCols?14:11)+'" style="text-align:center;color:var(--ink-faint);">No students found</td></tr>')+'</tbody>'+
+    '<thead><tr><th>Student</th><th>Class</th>'+(showDayCols?'<th>Status</th><th>Note</th>':'')+'<th>Score</th><th>Score Stars</th><th>Manual Stars</th><th>Total Stars</th><th>Remaining Stars</th><th>Manual Tallies</th><th>Total Tallies</th><th>Remaining Tallies</th><th>Days Recited</th></tr></thead>'+
+    '<tbody>'+(rows || '<tr><td colspan="'+(showDayCols?13:11)+'" style="text-align:center;color:var(--ink-faint);">No students found</td></tr>')+'</tbody>'+
   '</table></div>';
 }
 /* ============================= REQUESTS (admin) ============================= */
@@ -3669,7 +3563,6 @@ function renderParentDashboard(){
       (s.hifzCompleted?'<div class="kv"><span class="k">Status</span><span class="v">Hifz complete</span></div>':'');
   }
 
-  const todayTimeTxt = (todayRec && todayRec.reportedTime) ? (' · '+fmtTimeDisplay(todayRec.reportedTime)) : '';
   const todaySess = dailySessionsFor(sid, today);
   const todayNoteTxt = dayNoteText(todayRec, todaySess);
   return ''+
@@ -3682,7 +3575,7 @@ function renderParentDashboard(){
   '<div class="grid-2" style="margin-bottom:14px;">'+
     '<div class="stat-card"><div class="stat-num num" style="font-size:20px;">'+stats.starsRemaining+'</div><div class="stat-label">Stars Remaining ('+stats.totalStars+' Earned)</div></div>'+
     '<div class="stat-card"><div class="stat-num num" style="font-size:20px;">'+stats.talliesRemaining+'</div><div class="stat-label">Active Tallies ('+stats.talliesCancelled+' Cancelled)</div></div>'+
-    '<div class="stat-card today-hl" style="grid-column:1/3;"><div class="stat-num num'+(todayRec && normStatus(todayRec.status)==='Recited' ? ' st-recited' : '')+'" style="font-size:18px;">'+(todayRec? esc(normStatus(todayRec.status)) : 'Pending')+(todayTimeTxt?' <span style="font-size:13px;font-weight:600;color:var(--ink-soft);">'+esc(todayTimeTxt)+'</span>':'')+'</div><div class="stat-label"><b>Today</b> · '+fmtDateDisplay(today)+'</div>'+(todayNoteTxt?'<div class="subtle" style="margin-top:6px;font-size:12px;color:var(--ink);">Note: '+esc(todayNoteTxt)+'</div>':'')+'</div>'+
+    '<div class="stat-card today-hl" style="grid-column:1/3;"><div class="stat-num num'+(todayRec && normStatus(todayRec.status)==='Recited' ? ' st-recited' : '')+'" style="font-size:18px;">'+(todayRec? esc(normStatus(todayRec.status)) : 'Pending')+'</div><div class="stat-label"><b>Today</b> · '+fmtDateDisplay(today)+'</div>'+(todayNoteTxt?'<div class="subtle" style="margin-top:6px;font-size:12px;color:var(--ink);">Note: '+esc(todayNoteTxt)+'</div>':'')+'</div>'+
   '</div>'+
   '<div class="card" style="margin-bottom:14px;">'+
     '<div class="section-title small">Quran Progress Tracking</div>'+
@@ -3719,11 +3612,9 @@ function renderParentRecitations(){
   });
   const rows = sessions.map(function(se){
     const isT = se.date===todayStr();
-    const rec = byId(APP.dailyRecords, sid+'_'+se.date);
-    const tTxt = (rec && rec.reportedTime) ? (' · '+fmtTimeDisplay(rec.reportedTime)) : '';
     return '<div class="session-item'+(isT?' today-hl':'')+'">'+
       '<div class="n">'+se.sessionNo+'</div>'+
-      '<div class="info"><div class="t">'+esc(sessionTypeLabel(se.type))+' · Juz '+esc(se.juz||'—')+' · '+(isT?'<b>'+fmtDateDisplay(se.date)+'</b><span class="today-tag">Today</span>':fmtDateDisplay(se.date))+esc(tTxt)+'</div>'+
+      '<div class="info"><div class="t">'+esc(sessionTypeLabel(se.type))+' · Juz '+esc(se.juz||'—')+' · '+(isT?'<b>'+fmtDateDisplay(se.date)+'</b><span class="today-tag">Today</span>':fmtDateDisplay(se.date))+'</div>'+
       '<div class="d">Pg '+esc(se.fromPage)+'–'+esc(se.toPage)+' · '+esc(se.mistakes||0)+' mistakes · '+esc(se.result)+(se.remarks?(' · Note: '+esc(se.remarks)):'')+'</div></div>'+
     '</div>';
   }).join('');
@@ -4113,7 +4004,7 @@ function shareReportWhatsApp(){
       const dRec = byId(APP.dailyRecords, s.id+'_'+singleDate);
       const dSess = dailySessionsFor(s.id, singleDate);
       const dNote = dayNoteText(dRec, dSess);
-      dayDetailWa = (dRec ? ('📌 *Status:* ' + normStatus(dRec.status) + '\n' + (dRec.reportedTime ? '🕒 *Time:* ' + fmtTimeDisplay(dRec.reportedTime) + '\n' : '')) : '📌 *Status:* Unrecorded\n') +
+      dayDetailWa = (dRec ? ('📌 *Status:* ' + normStatus(dRec.status) + '\n') : '📌 *Status:* Unrecorded\n') +
                     (dNote ? ('📝 *Note:* ' + dNote + '\n') : '');
     }
 
@@ -4245,8 +4136,8 @@ function exportStudentCsv(){
     ['Remaining Tallies', stats.talliesRemaining],
     ['Days Recited', (stats.statusCounts['Recited']||0) + ' of ' + dates.length + ' working days'],
     ['',''],
-    ['--- DAILY STATUS BREAKDOWN ---','','','','','','','',''],
-    ['Date','Day','Time','Status','Juz','From Pg','To Pg','Performance Score','Note']
+    ['--- DAILY STATUS BREAKDOWN ---','','','','','','',''],
+    ['Date','Day','Status','Juz','From Pg','To Pg','Performance Score','Note']
   ];
   dates.forEach(function(d){
     const rec = byId(APP.dailyRecords, s.id+'_'+d);
@@ -4272,13 +4163,11 @@ function exportStudentCsv(){
       recFrom = sess.map(function(x){ return x.fromPage || '-'; }).join(', ');
       recTo = sess.map(function(x){ return x.toPage || '-'; }).join(', ');
     }
-    const timeCsv = (rec && rec.reportedTime) ? fmtTimeDisplay(rec.reportedTime) : '-';
     const statusCsv = rec ? normStatus(rec.status) : 'Unrecorded';
     const noteCsv = dayNoteText(rec, sess);
     rows.push([
       d,
       dayOfWeekName(d),
-      timeCsv,
       statusCsv,
       recJuz,
       recFrom,
@@ -4311,7 +4200,7 @@ function exportOverviewCsv(){
   }
   const list = filteredOverviewStudents();
   const header = singleDayDate
-    ? ['Student','Class','Time','Status','Note','Score','Score Stars','Manual Stars','Total Stars','Remaining Stars','Manual Tallies','Total Tallies','Remaining Tallies','Days Recited','Working Days']
+    ? ['Student','Class','Status','Note','Score','Score Stars','Manual Stars','Total Stars','Remaining Stars','Manual Tallies','Total Tallies','Remaining Tallies','Days Recited','Working Days']
     : ['Student','Class','Score','Score Stars','Manual Stars','Total Stars','Remaining Stars','Manual Tallies','Total Tallies','Remaining Tallies','Days Recited','Working Days'];
   const rows = [header];
   list.forEach(function(s){
@@ -4322,7 +4211,6 @@ function exportOverviewCsv(){
       rows.push([
         s.name,
         s.batch||'',
-        (rec && rec.reportedTime) ? fmtTimeDisplay(rec.reportedTime) : '-',
         rec ? normStatus(rec.status) : 'Unrecorded',
         dayNoteText(rec, sessList),
         st.points,
@@ -4648,10 +4536,9 @@ function studentProfileDetailHtml(studentId, isAdmin){
       const isT = r.date===todayStr(), stN = normStatus(r.status), isRec = stN==='Recited';
       const sessList = dailySessionsFor(studentId, r.date);
       const sessTxt = isRec ? (sessList.length ? formatSessionsSummary(sessList) : (r.session || '')) : '';
-      const timeTxt = r.reportedTime ? fmtTimeDisplay(r.reportedTime) : '';
       const noteTxt = dayNoteText(r, sessList);
-      const rightVal = (isRec || Number(r.performance)>0) ? (r.performance+'/10') : (timeTxt ? esc(timeTxt) : esc(stN));
-      return '<div class="kv'+(isT?' today-hl':'')+'"><span class="k">'+(isT?'<b>'+fmtDateDisplay(r.date)+'</b><span class="today-tag">Today</span>':fmtDateDisplay(r.date))+' — '+(isRec?'<span class="st-recited">Recited</span>':esc(stN))+(timeTxt && (isRec || Number(r.performance)>0) ? ' · '+esc(timeTxt) : '')+(sessTxt?' ('+esc(sessTxt)+')':'')+(noteTxt?'<div class="subtle" style="font-size:11px;margin-top:2px;color:var(--ink-soft);">Note: '+esc(noteTxt)+'</div>':'')+'</span><span class="v">'+rightVal+'</span></div>';
+      const rightVal = (isRec || Number(r.performance)>0) ? (r.performance+'/10') : esc(stN);
+      return '<div class="kv'+(isT?' today-hl':'')+'"><span class="k">'+(isT?'<b>'+fmtDateDisplay(r.date)+'</b><span class="today-tag">Today</span>':fmtDateDisplay(r.date))+' — '+(isRec?'<span class="st-recited">Recited</span>':esc(stN))+(sessTxt?' ('+esc(sessTxt)+')':'')+(noteTxt?'<div class="subtle" style="font-size:11px;margin-top:2px;color:var(--ink-soft);">Note: '+esc(noteTxt)+'</div>':'')+'</span><span class="v">'+rightVal+'</span></div>';
     }).join('') +'</div>' : '<div class="subtle">No daily records for '+fmtMonthDisplay(profMonth)+'.</div>')+
     '<div class="divider"></div>'+
     '<div class="section-title small">Recent Stars ('+fmtMonthDisplay(profMonth)+')</div>'+
@@ -4724,16 +4611,47 @@ function openStudentProfile(studentId){
 
 /* ---- Daily entry (step 1: all statuses -> step 2: session page only on Recited) ---- */
 let MODAL_SESSIONS = [];
+function hifzMaxScoreForSessions(count){
+  return count >= 2 ? 10 : (count === 1 ? 5 : 0);
+}
+function hifzRuleBannerHtml(count){
+  if(count >= 2){
+    return '<div id="de-hifz-mark-info" class="banner success" style="margin-bottom:10px;font-size:12px;">✓ '+count+' sessions added — Full mark unlocked (0–10).</div>';
+  }
+  if(count === 1){
+    return '<div id="de-hifz-mark-info" style="margin-bottom:10px;padding:8px 12px;border-radius:10px;background:var(--warn-bg);border:1px solid var(--warn-border);color:var(--warn);font-size:12px;font-weight:600;">1 of 2 sessions added — Half mark active (max 5). Add 2nd session for full mark (0–10).</div>';
+  }
+  return '<div id="de-hifz-mark-info" style="margin-bottom:10px;padding:8px 12px;border-radius:10px;background:var(--warn-bg);border:1px solid var(--warn-border);color:var(--warn);font-size:12px;font-weight:600;">Hifz students require 2 sessions (1 session = half mark up to 5, 2 sessions = full mark 0–10). Add at least 1 session.</div>';
+}
+function hifzScoreLabelText(count){
+  const maxMark = hifzMaxScoreForSessions(count);
+  if(count >= 2) return 'Performance Score (0–10 · Full Mark)';
+  if(count === 1) return 'Performance Score (0–5 · Half Mark)';
+  return 'Performance Score (0 · Add Session First)';
+}
+function updateHifzScoreUI(studentId, date){
+  const s = byId(APP.students, studentId);
+  if(!s || s.studyType === 'Doura') return;
+  const cnt = MODAL_SESSIONS.length;
+  const maxMark = hifzMaxScoreForSessions(cnt);
+  const infoEl = document.getElementById('de-hifz-mark-info');
+  if(infoEl) infoEl.outerHTML = hifzRuleBannerHtml(cnt);
+  const lblEl = document.getElementById('de-score-label');
+  if(lblEl) lblEl.textContent = hifzScoreLabelText(cnt);
+  const scoreEl = document.getElementById('de-score');
+  if(scoreEl){
+    scoreEl.max = String(maxMark);
+    const cur = Number(scoreEl.value);
+    if(!isNaN(cur) && cur > maxMark) scoreEl.value = String(maxMark);
+  }
+}
 function openDailyEntryModal(studentId, date){
   const s = byId(APP.students, studentId);
   if(!s) return;
   const rec = byId(APP.dailyRecords, studentId+'_'+date);
-  const pickedTime = getAttPick(studentId, date);
   const curStatus = rec ? normStatus(rec.status) : '';
   const showNonRecited = !!(rec && curStatus && curStatus !== 'Recited');
-  const isReported = curStatus === 'Reported';
   const studyType = s.studyType || 'Hifz';
-  const defaultTime = (rec && rec.reportedTime) ? rec.reportedTime : (pickedTime || currentTime24());
 
   GUARD_NEXT = false;
   openModal(
@@ -4741,7 +4659,6 @@ function openDailyEntryModal(studentId, date){
       '<div class="modal-title">Status — '+esc(s.name)+'<span class="sub">'+fmtDateDisplay(date)+' · '+esc(s.batch||'—')+' · '+esc(studyType)+'</span></div>'+
       '<button class="modal-close" onclick="requestCloseModal()">'+iconSvg('close')+'</button>'+
     '</div>'+
-    (rec && rec.reportedTime ? '<div class="banner success" style="margin-bottom:12px;">Attendance reported at <b>'+esc(fmtTimeDisplay(rec.reportedTime))+'</b></div>' : (pickedTime ? '<div class="banner" style="margin-bottom:12px;">Tapped time: <b>'+esc(fmtTimeDisplay(pickedTime))+'</b></div>' : ''))+
     '<div class="field" style="margin-bottom:10px;"><label>Select Status</label>'+
       '<div class="status-pick-grid" id="de-status">'+ ENTRY_STATUS_OPTIONS.map(function(st){
         const active = curStatus === st;
@@ -4752,7 +4669,6 @@ function openDailyEntryModal(studentId, date){
       }).join('') +'</div>'+
     '</div>'+
     '<div id="de-status-extra" style="display:'+(showNonRecited?'block':'none')+';">'+
-      '<div class="field" id="de-time-wrap" style="display:'+(isReported?'block':'none')+';"><label>Reported Time</label><input id="de-reported-time" type="time" value="'+esc(defaultTime)+'" oninput="MODAL_DIRTY=true;"></div>'+
       '<div class="field"><label>Remarks</label><textarea id="de-status-remarks" placeholder="Optional remarks" oninput="MODAL_DIRTY=true;">'+esc(rec?rec.remarks:'')+'</textarea></div>'+
       '<div class="modal-actions">'+
         (rec? '<button type="button" class="btn danger" onclick="confirmDeleteDailyRecord(\''+studentId+'\',\''+date+'\')">'+iconSvg('trash')+' Delete</button>' : '')+
@@ -4776,15 +4692,9 @@ function selectDailyStatusChip(el, studentId, date){
   const val = el.getAttribute('data-val');
   const extra = document.getElementById('de-status-extra');
   const idleActs = document.getElementById('de-status-idle-actions');
-  const timeWrap = document.getElementById('de-time-wrap');
-  const timeIn = document.getElementById('de-reported-time');
   const rec = byId(APP.dailyRecords, studentId+'_'+date);
   if(extra) extra.style.display = 'block';
   if(idleActs) idleActs.style.display = 'none';
-  if(timeWrap) timeWrap.style.display = (val === 'Reported') ? 'block' : 'none';
-  if(val === 'Reported' && timeIn && !timeIn.value){
-    timeIn.value = (rec && rec.reportedTime) ? rec.reportedTime : currentTime24();
-  }
   if(!rec || normStatus(rec.status) !== val) MODAL_DIRTY = true;
 }
 function backToStatusModal(studentId, date){
@@ -4805,10 +4715,6 @@ async function submitNonRecitedStatus(studentId, date){
   if(!status || status === 'Recited'){ toast('Please select a status'); return; }
   const remarksEl = document.getElementById('de-status-remarks');
   const remarks = remarksEl ? remarksEl.value : '';
-  const timeEl = document.getElementById('de-reported-time');
-  const prevRec = byId(APP.dailyRecords, studentId+'_'+date);
-  const pickedTime = getAttPick(studentId, date);
-  const repTime = (status === 'Reported') ? ((timeEl && timeEl.value) ? timeEl.value : (prevRec && prevRec.reportedTime ? prevRec.reportedTime : (pickedTime || currentTime24()))) : undefined;
 
   STATUS_SAVING = true;
   const btn = document.getElementById('de-status-save-btn');
@@ -4818,7 +4724,7 @@ async function submitNonRecitedStatus(studentId, date){
   toast(status + ' saved');
   STATUS_SAVING = false;
 
-  saveDailyRecord(studentId, date, 0, status, remarks, null, null, null, null, repTime).catch(function(err){
+  saveDailyRecord(studentId, date, 0, status, remarks, null, null, null, null).catch(function(err){
     console.error('Save status error:', err);
   });
 }
@@ -4826,10 +4732,12 @@ function openSessionEntryModal(studentId, date){
   const s = byId(APP.students, studentId);
   if(!s) return;
   const rec = byId(APP.dailyRecords, studentId+'_'+date);
-  const pickedTime = getAttPick(studentId, date);
-  const dispTime = (rec && rec.reportedTime) ? rec.reportedTime : pickedTime;
   const isDoura = s.studyType === 'Doura';
   MODAL_SESSIONS = APP.sessions.filter(x=>x.studentId===studentId && x.date===date).sort(function(a,b){ return a.sessionNo-b.sessionNo; }).map(function(x){ return Object.assign({},x); });
+  const hifzCount = MODAL_SESSIONS.length;
+  const maxScore = isDoura ? 10 : hifzMaxScoreForSessions(hifzCount);
+  const initScore = rec ? (isDoura ? rec.performance : Math.min(Number(rec.performance)||0, maxScore)) : 0;
+  const scoreLabel = isDoura ? 'Performance Score (0–10)' : hifzScoreLabelText(hifzCount);
 
   const sessionSectionHtml = isDoura ? (
     '<div class="field-row" style="margin-bottom:10px;">'+
@@ -4852,6 +4760,7 @@ function openSessionEntryModal(studentId, date){
       '<div class="section-title small" style="margin:0;">Recitation Sessions</div>'+
       '<button type="button" class="btn small outline" onclick="openSessionModal(\''+studentId+'\',\''+date+'\')">'+iconSvg('plus')+' Add Session</button>'+
     '</div>'+
+    hifzRuleBannerHtml(hifzCount)+
     '<div id="de-sessions-list">'+renderModalSessionsList(studentId,date)+'</div>'+
     '<div class="divider"></div>'
   );
@@ -4863,12 +4772,12 @@ function openSessionEntryModal(studentId, date){
       '<button class="modal-close" onclick="requestCloseModal()">'+iconSvg('close')+'</button>'+
     '</div>'+
     '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;padding:8px 12px;border-radius:12px;background:var(--success-bg);border:1px solid var(--success-border);">'+
-      '<span style="font-size:12.5px;font-weight:700;color:var(--success);">Status: Recited'+(dispTime?' · '+esc(fmtTimeDisplay(dispTime)):'')+'</span>'+
+      '<span style="font-size:12.5px;font-weight:700;color:var(--success);">Status: Recited</span>'+
       '<button type="button" class="btn small outline" style="padding:5px 10px;font-size:11.5px;" onclick="backToStatusModal(\''+studentId+'\',\''+date+'\')">Change Status</button>'+
     '</div>'+
     sessionSectionHtml+
-    '<div class="field"><label>Performance Score (0–10)</label>'+
-      '<input id="de-score" type="number" min="0" max="10" value="'+(rec?rec.performance:0)+'">'+
+    '<div class="field"><label id="de-score-label">'+esc(scoreLabel)+'</label>'+
+      '<input id="de-score" type="number" min="0" max="'+maxScore+'" step="any" value="'+esc(initScore)+'">'+
     '</div>'+
     '<div class="field"><label>Remarks</label><textarea id="de-remarks" placeholder="Optional remarks">'+esc(rec?rec.remarks:'')+'</textarea></div>'+
     '<div class="modal-actions">'+
@@ -4900,6 +4809,7 @@ function renderModalSessionsList(studentId,date){
 function refreshModalSessionsList(studentId,date){
   const el = document.getElementById('de-sessions-list');
   if(el) el.innerHTML = renderModalSessionsList(studentId,date);
+  updateHifzScoreUI(studentId, date);
 }
 async function removeModalSession(idx){
   const sess = MODAL_SESSIONS[idx];
@@ -4907,6 +4817,20 @@ async function removeModalSession(idx){
   MODAL_SESSIONS.splice(idx,1);
   MODAL_SESSIONS.forEach(function(x,i){ x.sessionNo = i+1; });
   refreshModalSessionsList(sess.studentId, sess.date);
+  const stu = byId(APP.students, sess.studentId);
+  const rec = byId(APP.dailyRecords, sess.studentId+'_'+sess.date);
+  if(stu && stu.studyType !== 'Doura' && rec){
+    const newMax = hifzMaxScoreForSessions(MODAL_SESSIONS.length);
+    const clampedScore = Math.min(Number(rec.performance)||0, newMax);
+    const newSummary = formatSessionsSummary(MODAL_SESSIONS);
+    if(Number(rec.performance) !== clampedScore || rec.session !== newSummary){
+      rec.performance = clampedScore;
+      rec.session = newSummary;
+      rec.updatedAt = Date.now();
+      dbc('dailyRecords').doc(rec.id).update({ performance: clampedScore, session: newSummary, updatedAt: rec.updatedAt }).catch(function(e){ console.error(e); });
+      render();
+    }
+  }
   if(sess.id){ await deleteSessionDoc(sess.id, sess); }
 }
 let DAILY_SAVING = false;
@@ -4915,9 +4839,31 @@ async function submitDailyEntry(studentId, date){
   const s = byId(APP.students, studentId);
   const isDoura = !!(s && s.studyType === 'Doura');
   const saveBtn = document.getElementById('de-btn-save');
-  const score = document.getElementById('de-score') ? document.getElementById('de-score').value : 0;
+  const scoreRaw = document.getElementById('de-score') ? document.getElementById('de-score').value : '0';
+  const scoreNum = (scoreRaw === '' || scoreRaw === null || scoreRaw === undefined) ? 0 : Number(scoreRaw);
   const remarks = document.getElementById('de-remarks') ? document.getElementById('de-remarks').value : '';
   const status = 'Recited';
+
+  if(isNaN(scoreNum) || scoreNum < 0){ toast('Please enter a valid Performance Score'); return; }
+  if(!isDoura){
+    const hifzCount = MODAL_SESSIONS.length;
+    const maxMark = hifzMaxScoreForSessions(hifzCount);
+    if(hifzCount === 0){
+      toast('Please add at least 1 session for Hifz student (1 session = max 5 half mark, 2 sessions = max 10 full mark)');
+      return;
+    }
+    if(hifzCount === 1 && scoreNum > 5){
+      toast('Hifz student with 1 session gets half mark (max 5). Add 2nd session for full mark (0–10).');
+      return;
+    }
+    if(scoreNum > maxMark){
+      toast('Performance Score must be between 0 and ' + maxMark);
+      return;
+    }
+  } else if(scoreNum > 10){
+    toast('Performance Score must be between 0 and 10');
+    return;
+  }
 
   let sessionStr = '';
   let juz = '';
@@ -4956,14 +4902,11 @@ async function submitDailyEntry(studentId, date){
   if(saveBtn){ saveBtn.disabled = true; saveBtn.textContent = 'Saving...'; }
 
   // Close modal instantly and toast right away!
-  const prevRec = byId(APP.dailyRecords, studentId+'_'+date);
-  const pickedTime = getAttPick(studentId, date);
-  const carryTime = (prevRec && prevRec.reportedTime) ? undefined : (pickedTime || undefined);
   closeModal();
   toast('Daily record saved');
   DAILY_SAVING = false;
 
-  saveDailyRecord(studentId, date, score, status, remarks, sessionStr, juz, fromPage, toPage, carryTime).catch(function(err){
+  saveDailyRecord(studentId, date, scoreNum, status, remarks, sessionStr, juz, fromPage, toPage).catch(function(err){
     console.error('Save daily record error:', err);
   });
 }
