@@ -980,8 +980,8 @@ function computeStats(studentId, filterFn){
   });
   const manualStars = achStars + compStars;
 
-  // Performance stars: 50 points = 3 stars (kept with performance score, not added into manual stars)
-  const perfStars = Math.floor(points / 50) * 3;
+  // Performance stars: 33 points = 3 stars (kept with performance score, not added into manual stars)
+  const perfStars = Math.floor(points / 33) * 3;
   
   // Total stars for clearing tallies
   const totalStars = manualStars + perfStars;
@@ -989,6 +989,7 @@ function computeStats(studentId, filterFn){
   // Tallies in this period ("gotted tally at that month")
   const tal = APP.tallies.filter(t=>t.studentId===studentId && filterFn(t.date));
   const talliesGiven = tal.reduce((s,t)=> s + (Number(t.count)||0), 0);
+  const manualTallies = tal.filter(t=>isManualEntry('tallies', t)).reduce((s,t)=> s + (Number(t.count)||0), 0);
 
   // 1 star clears 2 tallies (2 stars = 4 tallies, 3 stars = 6 tallies) whether earned manually or performance-wise
   const talliesCleared = Math.min(talliesGiven, totalStars * 2);
@@ -1021,7 +1022,7 @@ function computeStats(studentId, filterFn){
     points, perfStars, achStars, compStars, manualStars, totalStars,
     starsEarned: manualStars,
     starsUsed, starsRemaining,
-    talliesGiven, totalTallies: talliesGiven, talliesCleared, talliesCancelled, talliesRemaining,
+    manualTallies, talliesGiven, totalTallies: talliesGiven, talliesCleared, talliesCancelled, talliesRemaining,
     newLearnPages, oldRevisionPages, totalPages,
     newLearnScore, oldRevisionScore, avgDailyScore,
     recitedCount,
@@ -3032,9 +3033,10 @@ function studentStatBlock(s, stats, periodLabel, periodFilterFn, hideWho, rangeF
     '<div class="stat-mini-grid" style="margin-bottom:12px;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));">'+
       '<div class="stat-mini"><div class="n">'+stats.points+'</div><div class="l">Score</div></div>'+
       '<div class="stat-mini"><div class="n">'+stats.perfStars+'</div><div class="l">Score Stars</div></div>'+
-      '<div class="stat-mini"><div class="n">'+stats.starsRemaining+'</div><div class="l">Remaining Stars</div></div>'+
       '<div class="stat-mini"><div class="n">'+stats.manualStars+'</div><div class="l">Manual Stars</div></div>'+
       '<div class="stat-mini"><div class="n">'+stats.totalStars+'</div><div class="l">Total Stars</div></div>'+
+      '<div class="stat-mini"><div class="n">'+stats.starsRemaining+'</div><div class="l">Remaining Stars</div></div>'+
+      '<div class="stat-mini"><div class="n">'+stats.manualTallies+'</div><div class="l">Manual Tallies</div></div>'+
       '<div class="stat-mini"><div class="n">'+stats.talliesGiven+'</div><div class="l">Total Tallies</div></div>'+
       '<div class="stat-mini"><div class="n">'+stats.talliesRemaining+'</div><div class="l">Remaining Tallies</div></div>'+
       '<div class="stat-mini"><div class="n">'+recitedDays+' / '+totalPeriodDays+'</div><div class="l">Days Recited ('+attendanceRate+'%)</div></div>'+
@@ -3167,9 +3169,14 @@ function renderOverviewReport(){
       '<td><b>'+esc(s.name)+'</b></td>'+
       '<td>'+esc(s.batch||'-')+'</td>'+
       dayColsHtml+
-      '<td><b>'+st.points+'</b>'+(st.perfStars ? ' <span class="subtle" style="font-size:11px;">('+st.perfStars+'★)</span>' : '')+'</td>'+
+      '<td><b>'+st.points+'</b></td>'+
+      '<td>'+st.perfStars+'</td>'+
       '<td>'+st.manualStars+'</td>'+
-      '<td>'+st.talliesRemaining+' / '+st.talliesGiven+'</td>'+
+      '<td>'+st.totalStars+'</td>'+
+      '<td>'+st.starsRemaining+'</td>'+
+      '<td>'+st.manualTallies+'</td>'+
+      '<td>'+st.talliesGiven+'</td>'+
+      '<td>'+st.talliesRemaining+'</td>'+
       '<td>'+recCount+' / '+periodDays+' d</td>'+
     '</tr>';
   }).join('');
@@ -3206,8 +3213,8 @@ function renderOverviewReport(){
   '</div>'+
 '<div class="subtle" style="margin-bottom:8px;">'+list.length+' students in '+periodLabel+' ('+periodDays+' working days)  \u00B7  Click any student row to view full daily details</div>'+
   '<div class="table-scroll"><table>'+
-    '<thead><tr><th>Student</th><th>Class</th>'+(showDayCols?'<th>Time</th><th>Status</th><th>Note</th>':'')+'<th>Performance Score</th><th>Manual Stars</th><th>Remaining / Total Tallies</th><th>Attendance</th></tr></thead>'+
-    '<tbody>'+(rows || '<tr><td colspan="'+(showDayCols?9:6)+'" style="text-align:center;color:var(--ink-faint);">No students found</td></tr>')+'</tbody>'+
+    '<thead><tr><th>Student</th><th>Class</th>'+(showDayCols?'<th>Time</th><th>Status</th><th>Note</th>':'')+'<th>Score</th><th>Score Stars</th><th>Manual Stars</th><th>Total Stars</th><th>Remaining Stars</th><th>Manual Tallies</th><th>Total Tallies</th><th>Remaining Tallies</th><th>Days Recited</th></tr></thead>'+
+    '<tbody>'+(rows || '<tr><td colspan="'+(showDayCols?14:11)+'" style="text-align:center;color:var(--ink-faint);">No students found</td></tr>')+'</tbody>'+
   '</table></div>';
 }
 /* ============================= REQUESTS (admin) ============================= */
@@ -3448,14 +3455,6 @@ function renderSettingsView(){
     '<div class="avatar">'+iconSvg('user')+'</div>'+
     '<div class="row-main"><div class="row-title">Login Settings</div><div class="row-sub">Admin login · Teacher accounts · Security</div></div>'+
     '<div style="color:var(--ink-faint);width:18px;height:18px;">'+iconSvg('chevron')+'</div>'+
-  '</div>'+
-  '<div class="info-box">'+
-    '<b>Rules Summary</b><br/><br/>'+
-    '• <b>Hifz Students:</b> Current Juz is tracked for each student. Admission Starting Juz is fixed.<br/>'+
-    '• <b>Doura Students:</b> Recitations track through Juz 1–30 (20 pages each). When Juz 30 is completed, the Doura counter increases automatically and the next Doura restarts from Juz 1.<br/>'+
-    '• <b>Star–Tally Offset:</b> 1 Star cancels 2 Tallies automatically (2 Stars = 4 Tallies, 3 Stars = 6 Tallies), whether stars are achieved manually or performance-wise. Stars Earned is preserved permanently.<br/>'+
-    '• <b>Competitions:</b> 🥇 1st Place = +5🥈 2nd Place = +3🥉 3rd Place = +2— automatically awarded into the Star Board above.<br/>'+
-    '• "Not Recited" automatically adds 2 Tallies; "Not Reported" adds 5 Tallies.'+
   '</div>';
 }
 /* ============================= LOGIN SETTINGS (admin only) ============================= */
@@ -4129,11 +4128,12 @@ function shareReportWhatsApp(){
            '━━━━━━━━━━━━━━━━━━━━\n' +
            '📊 *Score:* ' + stats.points + ' pts\n' +
            '⭐ *Score Stars:* ' + stats.perfStars + '\n' +
-           '✨ *Remaining Stars:* ' + stats.starsRemaining + '\n' +
            '🌟 *Manual Stars:* ' + stats.manualStars + '\n' +
            '🌟 *Total Stars:* ' + stats.totalStars + '\n' +
-           '🏷️ *Tallies Received:* ' + stats.talliesGiven + '\n' +
-           '✅ *Tallies Remaining:* ' + stats.talliesRemaining + '\n' +
+           '✨ *Remaining Stars:* ' + stats.starsRemaining + '\n' +
+           '📝 *Manual Tallies:* ' + stats.manualTallies + '\n' +
+           '🏷️ *Total Tallies:* ' + stats.talliesGiven + '\n' +
+           '✅ *Remaining Tallies:* ' + stats.talliesRemaining + '\n' +
            '━━━━━━━━━━━━━━━━━━━━\n' +
            'Generated on ' + dateStr;
   } else {
@@ -4235,11 +4235,15 @@ function exportStudentCsv(){
     ['Student', s.name],
     ['Batch', s.batch||''],
     ['Period', period],
-    ['Performance Score', stats.points + (stats.perfStars ? ' ('+stats.perfStars+' Stars)' : '')],
+    ['Score', stats.points],
+    ['Score Stars', stats.perfStars],
     ['Manual Stars', stats.manualStars],
-    ['Total Tallies Received', stats.talliesGiven],
-    ['Tallies Remaining', stats.talliesRemaining],
-    ['Days Recorded', stats.dailyRecordsCount + ' of ' + dates.length + ' working days'],
+    ['Total Stars', stats.totalStars],
+    ['Remaining Stars', stats.starsRemaining],
+    ['Manual Tallies', stats.manualTallies],
+    ['Total Tallies', stats.talliesGiven],
+    ['Remaining Tallies', stats.talliesRemaining],
+    ['Days Recited', (stats.statusCounts['Recited']||0) + ' of ' + dates.length + ' working days'],
     ['',''],
     ['--- DAILY STATUS BREAKDOWN ---','','','','','','','',''],
     ['Date','Day','Time','Status','Juz','From Pg','To Pg','Performance Score','Note']
@@ -4307,8 +4311,8 @@ function exportOverviewCsv(){
   }
   const list = filteredOverviewStudents();
   const header = singleDayDate
-    ? ['Student','Class','Time','Status','Note','Performance Score','Stars Earned','Tallies','Days Recited','Days']
-    : ['Student','Class','Performance Score','Stars Earned','Tallies','Days Recited','Days'];
+    ? ['Student','Class','Time','Status','Note','Score','Score Stars','Manual Stars','Total Stars','Remaining Stars','Manual Tallies','Total Tallies','Remaining Tallies','Days Recited','Working Days']
+    : ['Student','Class','Score','Score Stars','Manual Stars','Total Stars','Remaining Stars','Manual Tallies','Total Tallies','Remaining Tallies','Days Recited','Working Days'];
   const rows = [header];
   list.forEach(function(s){
     const st = computeStats(s.id, filterFn);
@@ -4322,8 +4326,13 @@ function exportOverviewCsv(){
         rec ? normStatus(rec.status) : 'Unrecorded',
         dayNoteText(rec, sessList),
         st.points,
+        st.perfStars,
+        st.manualStars,
         st.totalStars,
+        st.starsRemaining,
+        st.manualTallies,
         st.talliesGiven,
+        st.talliesRemaining,
         st.statusCounts['Recited']||0,
         periodDays
       ]);
@@ -4332,8 +4341,13 @@ function exportOverviewCsv(){
         s.name,
         s.batch||'',
         st.points,
+        st.perfStars,
+        st.manualStars,
         st.totalStars,
+        st.starsRemaining,
+        st.manualTallies,
         st.talliesGiven,
+        st.talliesRemaining,
         st.statusCounts['Recited']||0,
         periodDays
       ]);
@@ -4585,6 +4599,11 @@ function studentProfileDetailHtml(studentId, isAdmin){
   const profMonth = APP.profileMonth || currentMonthStr();
   const filterFn = filterMonth(profMonth);
   const stats = computeStats(studentId, filterFn);
+  const pmParts = profMonth.split('-');
+  const pmLastDay = new Date(parseInt(pmParts[0],10), parseInt(pmParts[1],10), 0).getDate();
+  const pmWorkingDays = getWorkingDatesInRange(profMonth+'-01', profMonth+'-'+String(pmLastDay).padStart(2,'0')).length;
+  const pmRecited = stats.statusCounts['Recited'] || 0;
+  const pmRate = pmWorkingDays ? Math.round((pmRecited / pmWorkingDays) * 100) : 0;
   const studyType = s.studyType || 'Hifz';
   const drHist = APP.dailyRecords.filter(r=>r.studentId===studentId && filterFn(r.date)).sort(function(a,b){ return a.date<b.date?1:-1; });
   const achHist = APP.achievements.filter(a=>a.studentId===studentId && filterFn(a.date)).sort(function(a,b){ return a.date<b.date?1:-1; });
@@ -4615,11 +4634,13 @@ function studentProfileDetailHtml(studentId, isAdmin){
     '<div class="stat-mini-grid" style="margin-bottom:10px;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));">'+
       '<div class="stat-mini"><div class="n">'+stats.points+'</div><div class="l">Score</div></div>'+
       '<div class="stat-mini"><div class="n">'+stats.perfStars+'</div><div class="l">Score Stars</div></div>'+
-      '<div class="stat-mini"><div class="n">'+stats.starsRemaining+'</div><div class="l">Remaining Stars</div></div>'+
       '<div class="stat-mini"><div class="n">'+stats.manualStars+'</div><div class="l">Manual Stars</div></div>'+
       '<div class="stat-mini"><div class="n">'+stats.totalStars+'</div><div class="l">Total Stars</div></div>'+
+      '<div class="stat-mini"><div class="n">'+stats.starsRemaining+'</div><div class="l">Remaining Stars</div></div>'+
+      '<div class="stat-mini"><div class="n">'+stats.manualTallies+'</div><div class="l">Manual Tallies</div></div>'+
       '<div class="stat-mini"><div class="n">'+stats.talliesGiven+'</div><div class="l">Total Tallies</div></div>'+
       '<div class="stat-mini"><div class="n">'+stats.talliesRemaining+'</div><div class="l">Remaining Tallies</div></div>'+
+      '<div class="stat-mini"><div class="n">'+pmRecited+' / '+pmWorkingDays+'</div><div class="l">Days Recited ('+pmRate+'%)</div></div>'+
     '</div>'+
     '<div class="divider"></div>'+
     '<div class="section-title small">Recent Daily Records ('+fmtMonthDisplay(profMonth)+')</div>'+
@@ -4670,11 +4691,12 @@ function shareStudentProfileWhatsApp(studentId){
                '━━━━━━━━━━━━━━━━━━━━\n' +
                '📊 *Score:* ' + stats.points + ' pts\n' +
                '⭐ *Score Stars:* ' + stats.perfStars + '\n' +
-               '✨ *Remaining Stars:* ' + stats.starsRemaining + '\n' +
                '🌟 *Manual Stars:* ' + stats.manualStars + '\n' +
                '🌟 *Total Stars:* ' + stats.totalStars + '\n' +
-               '🏷️ *Tallies Received:* ' + stats.talliesGiven + '\n' +
-               '✅ *Tallies Remaining:* ' + stats.talliesRemaining + '\n' +
+               '✨ *Remaining Stars:* ' + stats.starsRemaining + '\n' +
+               '📝 *Manual Tallies:* ' + stats.manualTallies + '\n' +
+               '🏷️ *Total Tallies:* ' + stats.talliesGiven + '\n' +
+               '✅ *Remaining Tallies:* ' + stats.talliesRemaining + '\n' +
                '━━━━━━━━━━━━━━━━━━━━\n' +
                'Date: ' + todayStr();
 
