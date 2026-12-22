@@ -2899,7 +2899,7 @@ function studentStatBlock(s, stats, periodLabel, periodFilterFn, hideWho, rangeF
   });
   const badgesHtml = filteredBadges.map(function(st){
     const c = statusCounts[st]||0;
-    return c > 0 ? ('<span class="badge '+(STATUS_CLASS[st]||'done')+'>'+c+' '+st+'</span>') : '';
+    return c > 0 ? ('<span class="badge '+(STATUS_CLASS[st]||'done')+'">'+c+' '+st+'</span>') : '';
   }).join('');
 
   const headerHtml = !hideWho ? (
@@ -2983,6 +2983,8 @@ function yearlyReportTable(s, yearOverride){
   let rows = '';
   let yearTotalRecited = 0;
   let yearTotalWorkingDays = 0;
+  let yearRemainingTallies = 0;
+  let yearRemainingStars = 0;
   for(let m=1;m<=12;m++){
     const mm = String(m).padStart(2,'0');
     const ym = year+'-'+mm;
@@ -2994,10 +2996,14 @@ function yearlyReportTable(s, yearOverride){
     const mRate = mWorkingDays ? Math.round((mRecited / mWorkingDays) * 100) : 0;
     yearTotalRecited += mRecited;
     yearTotalWorkingDays += mWorkingDays;
+    yearRemainingTallies += st.talliesRemaining;
+    yearRemainingStars += st.starsRemaining;
     rows += '<tr>'+
       '<td><b>'+monthNames[m-1]+'</b></td>'+
       '<td>'+st.talliesGiven+'</td>'+
+      '<td>'+st.talliesRemaining+'</td>'+
       '<td>'+st.totalStars+'</td>'+
+      '<td>'+st.starsRemaining+'</td>'+
       '<td>'+st.points+'</td>'+
       '<td>'+mRecited+' / '+mWorkingDays+' d ('+mRate+'%)</td>'+
     '</tr>';
@@ -3007,14 +3013,16 @@ function yearlyReportTable(s, yearOverride){
   return ''+
 '<div class="card" style="margin-bottom:14px;"><b style="font-family:\'Plus Jakarta Sans\',sans-serif;font-size:16px;">'+esc(s.name)+'</b><div class="subtle">'+esc(s.batch||'-')+'  \u00B7  '+esc(year)+' yearly report</div></div>'+
   '<div class="table-scroll" style="margin-bottom:14px;"><table>'+
-    '<tr><th>Month</th><th>Tallies</th><th>Stars Earned</th><th>Performance Score</th><th>Attendance</th></tr>'+
+    '<tr><th>Month</th><th>Total Tallies</th><th>Remaining Tallies</th><th>Stars Earned</th><th>Remaining Stars</th><th>Performance Score</th><th>Attendance</th></tr>'+
     rows+
   '</table></div>'+
   '<div class="card">'+
     '<div class="section-title small">Year Summary ('+esc(year)+')</div>'+
     '<div class="kv"><span class="k">Attendance</span><span class="v"><b>'+yearTotalRecited+' / '+yearTotalWorkingDays+' days ('+yearRate+'%)</b></span></div>'+
-    '<div class="kv"><span class="k">Tallies</span><span class="v"><b>'+yearStats.talliesGiven+'</b></span></div>'+
+    '<div class="kv"><span class="k">Total Tallies</span><span class="v"><b>'+yearStats.talliesGiven+'</b></span></div>'+
+    '<div class="kv"><span class="k">Remaining Tallies</span><span class="v"><b>'+yearRemainingTallies+'</b></span></div>'+
     '<div class="kv"><span class="k">Stars Earned</span><span class="v"><b>'+yearStats.totalStars+'</b></span></div>'+
+    '<div class="kv"><span class="k">Remaining Stars</span><span class="v"><b>'+yearRemainingStars+'</b></span></div>'+
     '<div class="kv"><span class="k">Performance Score</span><span class="v"><b>'+yearStats.points+'</b></span></div>'+
   '</div>';
 }
@@ -4048,7 +4056,7 @@ function shareReportWhatsApp(){
            'â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”â”\n';
     list.forEach(function(s, idx){
       const stats = computeStats(s.id, filterFn);
-      text += (idx+1) + '. *' + s.name + '* (' + (s.batch||'-') + '): Score: ' + stats.points + ' | Stars: ' + stats.totalStars + ' | Tallies: ' + stats.talliesGiven + '\n';
+      text += (idx+1) + '. *' + s.name + '* (' + (s.batch||'-') + '): Score: ' + stats.points + ' | Stars: ' + stats.starsRemaining + '/' + stats.totalStars + ' | Tallies: ' + stats.talliesRemaining + '/' + stats.talliesGiven + '\n';
     });
   }
 
